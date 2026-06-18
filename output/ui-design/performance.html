@@ -614,12 +614,25 @@
     <script>
         initTheme();
 
+        // 根据URL参数切换Tab
         function switchTab(el, tab) {
             document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
             el.classList.add('active');
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
             document.getElementById(tab + 'Tab').classList.add('active');
         }
+
+        // 页面加载时检查URL参数
+        document.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const tab = urlParams.get('tab');
+            if (tab) {
+                const tabEl = document.querySelector(`.tab-item[onclick*="'${tab}'"]`);
+                if (tabEl) {
+                    switchTab(tabEl, tab);
+                }
+            }
+        });
     </script>
 </body>
 </html>
