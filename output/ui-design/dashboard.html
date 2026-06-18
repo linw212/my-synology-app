@@ -196,25 +196,13 @@
             font-size: 10px;
             color: var(--text-tertiary);
         }
-            color: var(--text-tertiary);
-        }
-
-        .status-value {
-            font-size: 28px;
-            font-weight: 700;
-        }
-
-        .status-icon {
-            width: 48px;
-            height: 48px;
-        }
 
         /* 存储空间卡片 */
         .storage-card {
             background: var(--bg-card);
-            border-radius: var(--radius-lg);
-            padding: 20px;
-            margin: 0 20px 24px;
+            border-radius: var(--radius-md);
+            padding: 16px;
+            margin: 0 20px 16px;
             box-shadow: var(--shadow-card);
         }
 
@@ -222,25 +210,91 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 16px;
+            margin-bottom: 14px;
         }
 
         .storage-title {
-            font-size: 16px;
+            font-size: 15px;
             font-weight: 600;
         }
 
         .storage-badge {
-            padding: 4px 8px;
-            background: var(--color-primary-50);
-            color: var(--color-primary);
+            padding: 3px 8px;
+            background: var(--color-success-light);
+            color: var(--color-success);
             border-radius: var(--radius-full);
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 500;
         }
 
         [data-theme="dark"] .storage-badge {
-            background: rgba(59, 130, 246, 0.2);
+            background: rgba(16, 185, 129, 0.2);
+        }
+
+        .storage-main {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+
+        .storage-percent {
+            font-size: 32px;
+            font-weight: 700;
+            color: var(--color-primary);
+            line-height: 1;
+        }
+
+        .storage-meta {
+            flex: 1;
+        }
+
+        .storage-usage {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .storage-bar {
+            height: 6px;
+            background: var(--border-primary);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .storage-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+            border-radius: 3px;
+        }
+
+        .storage-details {
+            display: flex;
+            gap: 16px;
+            font-size: 12px;
+        }
+
+        .storage-detail-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .storage-detail-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 2px;
+        }
+
+        .storage-detail-dot.used { background: var(--color-primary); }
+        .storage-detail-dot.free { background: var(--border-primary); }
+
+        .storage-detail-label {
+            color: var(--text-tertiary);
+        }
+
+        .storage-detail-value {
+            font-weight: 500;
         }
 
         .storage-info {
@@ -529,16 +583,26 @@
                 <div class="storage-title">存储空间</div>
                 <span class="storage-badge">正常</span>
             </div>
-            <div class="storage-info">
-                <span class="storage-used">2.4 TB</span>
-                <span class="storage-total">/ 8 TB</span>
+            <div class="storage-main">
+                <div class="storage-percent">60%</div>
+                <div class="storage-meta">
+                    <div class="storage-usage">8.45 TB / 13.96 TB</div>
+                    <div class="storage-bar">
+                        <div class="storage-bar-fill" style="width: 60%;"></div>
+                    </div>
+                </div>
             </div>
-            <div class="storage-bar">
-                <div class="storage-bar-fill" style="width: 30%;"></div>
-            </div>
-            <div class="storage-detail">
-                <span>已使用 30%</span>
-                <span>剩余 5.6 TB</span>
+            <div class="storage-details">
+                <div class="storage-detail-item">
+                    <span class="storage-detail-dot used"></span>
+                    <span class="storage-detail-label">已用</span>
+                    <span class="storage-detail-value">8.45 TB</span>
+                </div>
+                <div class="storage-detail-item">
+                    <span class="storage-detail-dot free"></span>
+                    <span class="storage-detail-label">可用</span>
+                    <span class="storage-detail-value">5.51 TB</span>
+                </div>
             </div>
         </div>
 
