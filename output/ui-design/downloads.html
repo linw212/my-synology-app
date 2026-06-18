@@ -67,11 +67,23 @@
             background-color: var(--bg-primary);
         }
 
+        .header-back {
+            width: 40px;
+            height: 40px;
+            border-radius: var(--radius-sm);
+            background: transparent;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+
         .header-title {
             flex: 1;
-            font-size: 26px;
-            font-weight: 700;
-            letter-spacing: -0.5px;
+            font-size: 22px;
+            font-weight: 600;
         }
 
         .header-actions {
@@ -99,67 +111,84 @@
         }
         [data-theme="dark"] .header-icon-btn:hover { background: rgba(59,130,246,0.15); }
 
-        /* ===== 状态卡片 ===== */
-        .status-cards {
-            padding: 20px 20px 0;
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 12px;
+        /* ===== 速度统计栏 ===== */
+        .speed-bar {
+            padding: 12px 20px;
+            display: flex;
+            justify-content: center;
+            gap: 24px;
+            font-size: 13px;
+            color: var(--text-tertiary);
+            border-bottom: 1px solid var(--border-light);
         }
 
-        .status-card {
+        .speed-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .speed-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .speed-dot.download { background: var(--color-primary); }
+        .speed-dot.upload { background: var(--color-success); }
+
+        .speed-value {
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        /* ===== 任务统计卡片 ===== */
+        .stats-cards {
+            padding: 16px 20px;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+        }
+
+        .stat-card {
             background: var(--bg-card);
             border-radius: var(--radius-md);
-            padding: 16px;
-            border: 1px solid var(--border-light);
+            padding: 14px 10px;
             text-align: center;
+            border: 1px solid var(--border-light);
+            cursor: pointer;
+            transition: all 0.2s ease;
         }
 
-        .status-value {
-            font-size: 28px;
+        .stat-card:hover {
+            border-color: var(--color-primary-100);
+            box-shadow: var(--shadow-card);
+        }
+
+        .stat-card.active {
+            border-color: var(--color-primary);
+            background: var(--color-primary-50);
+        }
+
+        .stat-value {
+            font-size: 24px;
             font-weight: 700;
             margin-bottom: 4px;
         }
 
-        .status-label {
-            font-size: 12px;
+        .stat-label {
+            font-size: 11px;
             color: var(--text-tertiary);
         }
 
-        .status-value.downloading { color: var(--color-primary); }
-        .status-value.completed { color: var(--color-success); }
-        .status-value.failed { color: var(--color-error); }
-
-        /* ===== 筛选Tab ===== */
-        .filter-tabs {
-            padding: 18px 20px 0;
-            display: flex;
-            gap: 0;
-            border-bottom: 1px solid var(--border-primary);
-        }
-
-        .filter-tab {
-            padding: 10px 4px;
-            margin-right: 28px;
-            font-size: 15px;
-            font-weight: 500;
-            color: var(--text-tertiary);
-            cursor: pointer;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s ease;
-            white-space: nowrap;
-            position: relative;
-            top: 1px;
-        }
-
-        .filter-tab.active {
-            color: var(--color-primary);
-            border-bottom-color: var(--color-primary);
-        }
+        .stat-value.all { color: var(--text-primary); }
+        .stat-value.downloading { color: var(--color-primary); }
+        .stat-value.completed { color: var(--color-success); }
+        .stat-value.failed { color: var(--color-error); }
 
         /* ===== 工具栏 ===== */
         .toolbar {
-            padding: 14px 20px 0;
+            padding: 12px 20px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -198,16 +227,12 @@
             border-color: var(--color-primary);
         }
 
-        .toolbar-btn.primary:hover {
-            background: var(--color-primary-light);
+        /* ===== 任务列表 ===== */
+        .task-list {
+            padding: 0 20px;
         }
 
-        /* ===== 下载列表 ===== */
-        .download-list {
-            padding: 12px 20px;
-        }
-
-        .download-item {
+        .task-item {
             display: flex;
             align-items: center;
             gap: 14px;
@@ -215,40 +240,56 @@
             background: var(--bg-card);
             border-radius: var(--radius-md);
             border: 1px solid var(--border-light);
-            margin-bottom: 12px;
+            margin-bottom: 10px;
             transition: all 0.2s ease;
         }
 
-        .download-item:hover {
+        .task-item:hover {
             box-shadow: var(--shadow-card);
         }
 
-        .download-icon {
-            width: 44px;
-            height: 44px;
-            border-radius: 10px;
+        .task-status-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
         }
 
-        .icon-download { background: var(--color-primary-50); color: var(--color-primary); }
-        .icon-complete { background: var(--color-success-light); color: var(--color-success); }
-        .icon-failed { background: var(--color-error-light); color: var(--color-error); }
-        .icon-pause { background: var(--color-warning-light); color: var(--color-warning); }
+        .status-downloading {
+            background: var(--color-primary-100);
+            color: var(--color-primary);
+            animation: pulse 2s infinite;
+        }
 
-        [data-theme="dark"] .icon-download { background: rgba(59,130,246,0.15); }
-        [data-theme="dark"] .icon-complete { background: rgba(16,185,129,0.15); }
-        [data-theme="dark"] .icon-failed { background: rgba(239,68,68,0.15); }
-        [data-theme="dark"] .icon-pause { background: rgba(245,158,11,0.15); }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
 
-        .download-info {
+        .status-completed {
+            background: var(--color-success-light);
+            color: var(--color-success);
+        }
+
+        .status-failed {
+            background: var(--color-error-light);
+            color: var(--color-error);
+        }
+
+        .status-paused {
+            background: var(--color-warning-light);
+            color: var(--color-warning);
+        }
+
+        .task-info {
             flex: 1;
             min-width: 0;
         }
 
-        .download-name {
+        .task-name {
             font-size: 14px;
             font-weight: 500;
             margin-bottom: 4px;
@@ -257,31 +298,40 @@
             white-space: nowrap;
         }
 
-        .download-meta {
+        .task-meta {
             display: flex;
             gap: 12px;
             font-size: 12px;
             color: var(--text-tertiary);
-            margin-bottom: 8px;
         }
 
-        .download-progress {
+        .task-status-text {
+            font-weight: 500;
+        }
+
+        .task-status-text.downloading { color: var(--color-primary); }
+        .task-status-text.completed { color: var(--color-success); }
+        .task-status-text.failed { color: var(--color-error); }
+        .task-status-text.paused { color: var(--color-warning); }
+
+        .task-progress {
             display: flex;
             align-items: center;
             gap: 8px;
+            margin-top: 8px;
         }
 
         .progress-bar {
             flex: 1;
-            height: 6px;
+            height: 4px;
             background: var(--border-primary);
-            border-radius: 3px;
+            border-radius: 2px;
             overflow: hidden;
         }
 
         .progress-fill {
             height: 100%;
-            border-radius: 3px;
+            border-radius: 2px;
             transition: width 0.3s ease;
         }
 
@@ -290,23 +340,10 @@
         .progress-fill.failed { background: var(--color-error); }
         .progress-fill.paused { background: var(--color-warning); }
 
-        .progress-text {
-            font-size: 12px;
-            font-weight: 500;
-            min-width: 36px;
-            text-align: right;
-        }
-
-        .download-actions {
-            display: flex;
-            gap: 4px;
-            flex-shrink: 0;
-        }
-
-        .action-btn {
+        .task-more {
             width: 32px;
             height: 32px;
-            border-radius: 8px;
+            border-radius: var(--radius-sm);
             background: transparent;
             border: none;
             display: flex;
@@ -314,48 +351,190 @@
             justify-content: center;
             cursor: pointer;
             color: var(--text-tertiary);
-            transition: all 0.15s ease;
+            flex-shrink: 0;
         }
 
-        .action-btn:hover {
+        .task-more:hover {
             background: var(--border-light);
-            color: var(--text-primary);
         }
 
-        .action-btn.delete:hover {
-            background: var(--color-error-light);
-            color: var(--color-error);
-        }
-
-        /* ===== 空状态 ===== */
-        .empty-state {
+        /* ===== 新建下载弹窗 ===== */
+        .modal-overlay {
             display: none;
-            flex-direction: column;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 200;
+            align-items: flex-end;
+            justify-content: center;
+        }
+
+        .modal-overlay.show {
+            display: flex;
+        }
+
+        .modal-content {
+            background: var(--bg-card);
+            border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+            width: 100%;
+            max-width: 480px;
+            padding: 24px;
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--border-light);
+            border: none;
+            display: flex;
             align-items: center;
             justify-content: center;
-            padding: 60px 40px;
-            text-align: center;
-        }
-
-        .empty-state.show { display: flex; }
-
-        .empty-icon {
-            width: 80px;
-            height: 80px;
-            margin-bottom: 20px;
-            color: var(--text-tertiary);
-            opacity: 0.4;
-        }
-
-        .empty-text {
-            font-size: 15px;
+            cursor: pointer;
             color: var(--text-secondary);
-            margin-bottom: 8px;
         }
 
-        .empty-hint {
-            font-size: 13px;
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-label {
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 8px;
+            display: block;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 14px 16px;
+            border: 1.5px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            font-size: 15px;
+            color: var(--text-primary);
+            background: var(--bg-card);
+            transition: all 0.2s ease;
+            font-family: inherit;
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .form-input::placeholder {
             color: var(--text-tertiary);
+        }
+
+        .form-hint {
+            font-size: 12px;
+            color: var(--text-tertiary);
+            margin-top: 6px;
+            line-height: 1.5;
+        }
+
+        .form-select {
+            width: 100%;
+            padding: 14px 16px;
+            border: 1.5px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            font-size: 15px;
+            color: var(--text-primary);
+            background: var(--bg-card);
+            cursor: pointer;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 16px center;
+        }
+
+        .form-select:focus {
+            outline: none;
+            border-color: var(--color-primary);
+        }
+
+        .switch-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 0;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .switch-label {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .switch {
+            width: 48px;
+            height: 28px;
+            background: var(--border-primary);
+            border-radius: 14px;
+            position: relative;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .switch.on {
+            background: var(--color-primary);
+        }
+
+        .switch::after {
+            content: '';
+            position: absolute;
+            width: 22px;
+            height: 22px;
+            background: white;
+            border-radius: 50%;
+            top: 3px;
+            left: 3px;
+            transition: transform 0.2s ease;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+
+        .switch.on::after {
+            transform: translateX(20px);
+        }
+
+        .modal-submit {
+            width: 100%;
+            padding: 14px;
+            background: var(--color-primary);
+            color: white;
+            border: none;
+            border-radius: var(--radius-md);
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            margin-top: 8px;
+        }
+
+        .modal-submit:hover {
+            background: var(--color-primary-light);
         }
 
         /* ===== FAB ===== */
@@ -408,7 +587,6 @@
             cursor: pointer;
             padding: 4px 12px;
             border-radius: 8px;
-            transition: all 0.15s ease;
         }
 
         .nav-item.active { color: var(--color-primary); }
@@ -424,7 +602,6 @@
                 left: 50%;
                 transform: translateX(-50%);
             }
-            .fab { right: calc(50% - 220px); }
         }
     </style>
 </head>
@@ -432,211 +609,216 @@
 
     <!-- 顶部导航 -->
     <div class="header">
-        <h1 class="header-title">下载管理</h1>
+        <button class="header-back" title="菜单">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <div class="header-title">任务</div>
         <div class="header-actions">
-            <button class="header-icon-btn" title="添加下载">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                    <polyline points="7 10 12 15 17 10"></polyline>
-                    <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
+            <button class="header-icon-btn" title="筛选">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
             </button>
             <button class="header-icon-btn" title="设置">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                </svg>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button class="header-icon-btn" title="新建下载" onclick="showNewDownload()">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
         </div>
     </div>
 
-    <!-- 状态卡片 -->
-    <div class="status-cards">
-        <div class="status-card">
-            <div class="status-value downloading">3</div>
-            <div class="status-label">下载中</div>
+    <!-- 速度统计 -->
+    <div class="speed-bar">
+        <div class="speed-item">
+            <div class="speed-dot download"></div>
+            <span>下载:</span>
+            <span class="speed-value">0.00 KB/s</span>
         </div>
-        <div class="status-card">
-            <div class="status-value completed">12</div>
-            <div class="status-label">已完成</div>
-        </div>
-        <div class="status-card">
-            <div class="status-value failed">1</div>
-            <div class="status-label">失败</div>
+        <div class="speed-item">
+            <div class="speed-dot upload"></div>
+            <span>上传:</span>
+            <span class="speed-value">0.00 KB/s</span>
         </div>
     </div>
 
-    <!-- 筛选Tab -->
-    <div class="filter-tabs">
-        <div class="filter-tab active" onclick="switchTab(this, 'all')">全部</div>
-        <div class="filter-tab" onclick="switchTab(this, 'downloading')">下载中</div>
-        <div class="filter-tab" onclick="switchTab(this, 'completed')">已完成</div>
-        <div class="filter-tab" onclick="switchTab(this, 'failed')">失败</div>
+    <!-- 任务统计卡片 -->
+    <div class="stats-cards">
+        <div class="stat-card active" onclick="filterTasks(this, 'all')">
+            <div class="stat-value all">6</div>
+            <div class="stat-label">全部</div>
+        </div>
+        <div class="stat-card" onclick="filterTasks(this, 'downloading')">
+            <div class="stat-value downloading">0</div>
+            <div class="stat-label">下载中</div>
+        </div>
+        <div class="stat-card" onclick="filterTasks(this, 'completed')">
+            <div class="stat-value completed">5</div>
+            <div class="stat-label">已完成</div>
+        </div>
+        <div class="stat-card" onclick="filterTasks(this, 'failed')">
+            <div class="stat-value failed">1</div>
+            <div class="stat-label">失败</div>
+        </div>
     </div>
 
     <!-- 工具栏 -->
     <div class="toolbar">
-        <div class="toolbar-left">共 16 个任务</div>
+        <div class="toolbar-left">共 6 个任务</div>
         <div class="toolbar-right">
-            <button class="toolbar-btn" onclick="pauseAll()">全部暂停</button>
-            <button class="toolbar-btn primary" onclick="addDownload()">新建下载</button>
+            <button class="toolbar-btn" onclick="clearCompleted()">清除已完成</button>
+            <button class="toolbar-btn primary" onclick="showNewDownload()">新建</button>
         </div>
     </div>
 
-    <!-- 下载列表 -->
-    <div class="download-list">
-        <!-- 下载中任务 -->
-        <div class="download-item">
-            <div class="download-icon icon-download">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    <!-- 任务列表 -->
+    <div class="task-list">
+        <!-- 失败任务 -->
+        <div class="task-item">
+            <div class="task-status-icon status-failed">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
             </div>
-            <div class="download-info">
-                <div class="download-name">ubuntu-22.04-desktop-amd64.iso</div>
-                <div class="download-meta">
-                    <span>2.4 GB</span>
-                    <span>12.5 MB/s</span>
-                    <span>剩余 3 分钟</span>
-                </div>
-                <div class="download-progress">
-                    <div class="progress-bar">
-                        <div class="progress-fill downloading" style="width: 65%"></div>
-                    </div>
-                    <span class="progress-text">65%</span>
+            <div class="task-info">
+                <div class="task-name">master.zip</div>
+                <div class="task-meta">
+                    <span class="task-status-text failed">连线超时</span>
+                    <span>617.58 MB</span>
                 </div>
             </div>
-            <div class="download-actions">
-                <button class="action-btn" title="暂停">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                </button>
-                <button class="action-btn delete" title="删除">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-            </div>
-        </div>
-
-        <div class="download-item">
-            <div class="download-icon icon-download">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            </div>
-            <div class="download-info">
-                <div class="download-name">project-backup-2026.zip</div>
-                <div class="download-meta">
-                    <span>456 MB</span>
-                    <span>8.3 MB/s</span>
-                    <span>剩余 1 分钟</span>
-                </div>
-                <div class="download-progress">
-                    <div class="progress-bar">
-                        <div class="progress-fill downloading" style="width: 82%"></div>
-                    </div>
-                    <span class="progress-text">82%</span>
-                </div>
-            </div>
-            <div class="download-actions">
-                <button class="action-btn" title="暂停">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-                </button>
-                <button class="action-btn delete" title="删除">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-            </div>
-        </div>
-
-        <!-- 暂停任务 -->
-        <div class="download-item">
-            <div class="download-icon icon-pause">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            </div>
-            <div class="download-info">
-                <div class="download-name">photos-2026-06.zip</div>
-                <div class="download-meta">
-                    <span>1.2 GB</span>
-                    <span>已暂停</span>
-                </div>
-                <div class="download-progress">
-                    <div class="progress-bar">
-                        <div class="progress-fill paused" style="width: 45%"></div>
-                    </div>
-                    <span class="progress-text">45%</span>
-                </div>
-            </div>
-            <div class="download-actions">
-                <button class="action-btn" title="继续">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                </button>
-                <button class="action-btn delete" title="删除">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-            </div>
+            <button class="task-more">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
         </div>
 
         <!-- 已完成任务 -->
-        <div class="download-item">
-            <div class="download-icon icon-complete">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        <div class="task-item">
+            <div class="task-status-icon status-completed">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
-            <div class="download-info">
-                <div class="download-name">document-final.pdf</div>
-                <div class="download-meta">
-                    <span>2.1 MB</span>
-                    <span>已完成</span>
-                </div>
-                <div class="download-progress">
-                    <div class="progress-bar">
-                        <div class="progress-fill completed" style="width: 100%"></div>
-                    </div>
-                    <span class="progress-text">100%</span>
+            <div class="task-info">
+                <div class="task-name">harbor-offline-installer-v2.12.2.tgz</div>
+                <div class="task-meta">
+                    <span class="task-status-text completed">已完成</span>
+                    <span>617.58 MB</span>
                 </div>
             </div>
-            <div class="download-actions">
-                <button class="action-btn" title="打开">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                </button>
-                <button class="action-btn delete" title="删除">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-            </div>
+            <button class="task-more">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
         </div>
 
-        <!-- 失败任务 -->
-        <div class="download-item">
-            <div class="download-icon icon-failed">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+        <div class="task-item">
+            <div class="task-status-icon status-completed">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
-            <div class="download-info">
-                <div class="download-name">video-tutorial.mp4</div>
-                <div class="download-meta">
-                    <span>856 MB</span>
-                    <span style="color: var(--color-error)">下载失败</span>
-                </div>
-                <div class="download-progress">
-                    <div class="progress-bar">
-                        <div class="progress-fill failed" style="width: 23%"></div>
-                    </div>
-                    <span class="progress-text">23%</span>
+            <div class="task-info">
+                <div class="task-name">头陀渊：1752集完结.zip</div>
+                <div class="task-meta">
+                    <span class="task-status-text completed">已完成</span>
+                    <span>3.81 KB</span>
                 </div>
             </div>
-            <div class="download-actions">
-                <button class="action-btn" title="重试">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                </button>
-                <button class="action-btn delete" title="删除">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
+            <button class="task-more">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
+        </div>
+
+        <div class="task-item">
+            <div class="task-status-icon status-completed">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
+            <div class="task-info">
+                <div class="task-name">头陀渊：1752集完结</div>
+                <div class="task-meta">
+                    <span class="task-status-text completed">已完成</span>
+                    <span>3.81 KB</span>
+                </div>
+            </div>
+            <button class="task-more">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
+        </div>
+
+        <div class="task-item">
+            <div class="task-status-icon status-completed">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div class="task-info">
+                <div class="task-name">O400003quHwZlIGXiN.ogg</div>
+                <div class="task-meta">
+                    <span class="task-status-text completed">已完成</span>
+                    <span>457.23 KB</span>
+                </div>
+            </div>
+            <button class="task-more">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
+        </div>
+
+        <div class="task-item">
+            <div class="task-status-icon status-completed">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div class="task-info">
+                <div class="task-name">GCC_25.06.04.01.zip</div>
+                <div class="task-meta">
+                    <span class="task-status-text completed">已完成</span>
+                    <span>863.57 MB</span>
+                </div>
+            </div>
+            <button class="task-more">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
         </div>
     </div>
 
     <!-- FAB -->
-    <button class="fab" title="新建下载" onclick="addDownload()">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    <button class="fab" title="新建下载" onclick="showNewDownload()">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     </button>
+
+    <!-- 新建下载弹窗 -->
+    <div class="modal-overlay" id="newDownloadModal" onclick="hideNewDownload(event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <div class="modal-title">新建下载</div>
+                <button class="modal-close" onclick="hideNewDownload()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">输入 URL / 上传文件</label>
+                <input type="text" class="form-input" placeholder="http(s)://, ftp(s)://, magnet:, ed2k://, thunder://" />
+                <div class="form-hint">支持 http(s)、ftp(s)、sftp、thunder、flashget、qqdl、magnet、ed2k、file 协议</div>
+            </div>
+
+            <div class="switch-row">
+                <span class="switch-label">允许选择 torrent 文件</span>
+                <div class="switch" onclick="this.classList.toggle('on')"></div>
+            </div>
+
+            <div class="switch-row">
+                <span class="switch-label">需要验证</span>
+                <div class="switch" onclick="this.classList.toggle('on')"></div>
+            </div>
+
+            <div class="form-group" style="margin-top: 20px;">
+                <label class="form-label">下载路径</label>
+                <select class="form-select">
+                    <option>/downloads</option>
+                    <option>/volume1/downloads</option>
+                    <option>/volume2/downloads</option>
+                </select>
+            </div>
+
+            <button class="modal-submit" onclick="addDownload()">新增</button>
+        </div>
+    </div>
 
     <!-- 底部导航 -->
     <div class="bottom-nav">
-        <div class="nav-item" onclick="navigateTo('home')">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span class="nav-label">主页</span>
+        <div class="nav-item active" onclick="navigateTo('downloads')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="nav-label">下载</span>
         </div>
         <div class="nav-item" onclick="navigateTo('files')">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
@@ -646,34 +828,42 @@
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             <span class="nav-label">图库</span>
         </div>
-        <div class="nav-item active" onclick="navigateTo('downloads')">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span class="nav-label">下载</span>
-        </div>
         <div class="nav-item" onclick="navigateTo('profile')">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span class="nav-label">更多</span>
+            <span class="nav-label">我的</span>
         </div>
     </div>
 
     <script>
         initTheme();
 
-        // Tab切换
-        function switchTab(el, tab) {
-            document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
-            el.classList.add('active');
-            // 实际项目中这里会过滤列表
+        // 显示新建下载弹窗
+        function showNewDownload() {
+            document.getElementById('newDownloadModal').classList.add('show');
         }
 
-        // 暂停全部
-        function pauseAll() {
-            console.log('Pause all downloads');
+        // 隐藏新建下载弹窗
+        function hideNewDownload(e) {
+            if (!e || e.target === document.getElementById('newDownloadModal')) {
+                document.getElementById('newDownloadModal').classList.remove('show');
+            }
         }
 
-        // 新建下载
+        // 添加下载
         function addDownload() {
-            console.log('Add new download');
+            hideNewDownload();
+            // 实际项目中这里会创建下载任务
+        }
+
+        // 筛选任务
+        function filterTasks(el, type) {
+            document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        // 清除已完成
+        function clearCompleted() {
+            console.log('Clear completed tasks');
         }
     </script>
 </body>
