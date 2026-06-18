@@ -876,9 +876,9 @@
 <body>
     <!-- 主题切换 -->
     <div class="theme-switcher">
-        <button class="theme-btn active" onclick="setTheme('light', event)">浅色模式</button>
+        <button class="theme-btn" onclick="setTheme('light', event)">浅色模式</button>
         <button class="theme-btn" onclick="setTheme('dark', event)">深色模式</button>
-        <button class="theme-btn" onclick="setTheme('auto', event)">跟随系统</button>
+        <button class="theme-btn active" onclick="setTheme('auto', event)">跟随系统</button>
     </div>
 
     <div class="container">
@@ -2053,19 +2053,8 @@
     </div>
 
     <script>
-        // 使用 navigation.js 中的 setTheme 函数
-
-        // 监听系统主题变化
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-            const activeBtn = document.querySelector('.theme-btn.active');
-            if (activeBtn && activeBtn.textContent.includes('跟随系统')) {
-                document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
-            }
-        });
-
-        // 初始化：跟随系统
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+        // 使用 navigation.js 中的 setTheme 和 initTheme 函数
+        // initTheme() 会在 DOMContentLoaded 时自动调用
     </script>
 </body>
 </html>

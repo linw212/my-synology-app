@@ -63,6 +63,14 @@ function initTheme() {
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
 
+    // 默认选中"自动"按钮
+    document.querySelectorAll('.theme-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.textContent.includes('自动')) {
+            btn.classList.add('active');
+        }
+    });
+
     // 监听系统主题变化
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
         const activeBtn = document.querySelector('.theme-btn.active');
