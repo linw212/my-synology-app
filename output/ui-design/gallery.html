@@ -52,7 +52,7 @@
             background-color: var(--bg-primary);
             color: var(--text-primary);
             min-height: 100vh;
-            padding-bottom: 80px;
+            padding-bottom: 120px;
         }
 
         /* ===== 顶部导航栏 ===== */
@@ -113,7 +113,6 @@
         }
         [data-theme="dark"] .header-icon-btn:hover { background: rgba(59,130,246,0.15); }
 
-        /* ===== 空间切换下拉 ===== */
         .space-dropdown {
             display: flex;
             align-items: center;
@@ -128,7 +127,6 @@
             border-left: 5px solid transparent;
             border-right: 5px solid transparent;
             border-top: 5px solid var(--text-tertiary);
-            transition: transform 0.2s ease;
         }
 
         /* ===== 主Tab切换 ===== */
@@ -150,9 +148,7 @@
             transition: color 0.2s ease;
         }
 
-        .main-tab.active {
-            color: var(--color-primary);
-        }
+        .main-tab.active { color: var(--color-primary); }
 
         .main-tab.active::after {
             content: '';
@@ -165,48 +161,46 @@
             border-radius: 1px;
         }
 
-        /* ===== 内容区域 ===== */
-        .tab-content {
-            display: none;
-        }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
 
-        .tab-content.active {
-            display: block;
-        }
-
-        /* ===== 照片Tab ===== */
-        /* 时间视图切换 */
-        .time-view-bar {
-            padding: 12px 20px;
+        /* ===== 视图切换栏 ===== */
+        .view-toggle-bar {
+            position: fixed;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--bg-card);
+            border: 1px solid var(--border-primary);
+            border-radius: var(--radius-full);
+            padding: 6px;
             display: flex;
-            gap: 8px;
-            justify-content: center;
+            gap: 4px;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+            z-index: 90;
         }
 
-        .time-view-btn {
-            padding: 6px 16px;
-            font-size: 13px;
+        .view-toggle-btn {
+            padding: 8px 20px;
+            font-size: 14px;
             font-weight: 500;
             color: var(--text-secondary);
-            background: var(--bg-card);
-            border: 1.5px solid var(--border-primary);
+            background: transparent;
+            border: none;
             border-radius: var(--radius-full);
             cursor: pointer;
             transition: all 0.2s ease;
         }
 
-        .time-view-btn.active {
+        .view-toggle-btn.active {
             background: var(--color-primary);
             color: white;
-            border-color: var(--color-primary);
         }
 
-        /* 照片网格 */
-        .photo-section {
-            padding: 0 20px;
-        }
+        /* ===== 天视图 ===== */
+        .day-view { padding: 0 20px; }
 
-        .date-header {
+        .date-group-header {
             padding: 16px 0 12px;
             font-size: 16px;
             font-weight: 600;
@@ -227,6 +221,11 @@
             overflow: hidden;
         }
 
+        .photo-item:first-child {
+            grid-column: span 2;
+            grid-row: span 2;
+        }
+
         .photo-placeholder {
             width: 100%;
             height: 100%;
@@ -241,32 +240,134 @@
             background: linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(59,130,246,0.25) 100%);
         }
 
-        .photo-item:first-child {
-            grid-column: span 2;
-            grid-row: span 2;
+        .video-badge {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            font-weight: 500;
+            color: white;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.5);
         }
 
-        .photo-video-badge {
-            position: absolute;
-            bottom: 6px;
-            right: 6px;
-            width: 20px;
-            height: 20px;
-            background: rgba(0,0,0,0.6);
+        .video-play-icon {
+            width: 16px;
+            height: 16px;
+            background: rgba(255,255,255,0.9);
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
         }
 
-        .photo-video-badge svg {
-            width: 10px;
-            height: 10px;
-            fill: white;
+        .video-play-icon svg {
+            width: 8px;
+            height: 8px;
+            fill: #333;
+            margin-left: 1px;
+        }
+
+        /* ===== 月视图 ===== */
+        .month-view { padding: 0 20px; }
+
+        .month-title {
+            padding: 16px 0 12px;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .month-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 3px;
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+
+        /* ===== 年视图 ===== */
+        .year-view { padding: 0 20px; }
+
+        .year-group {
+            padding: 16px 0 8px;
+        }
+
+        .year-group-header {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+
+        .year-scroll {
+            display: flex;
+            gap: 3px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .year-scroll::-webkit-scrollbar { display: none; }
+
+        .year-photo {
+            width: 120px;
+            height: 80px;
+            flex-shrink: 0;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .year-photo:first-child {
+            width: 160px;
+            height: 80px;
+        }
+
+        /* ===== 文件夹视图 ===== */
+        .folder-view { padding: 20px; }
+
+        .folder-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+        }
+
+        .folder-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .folder-card {
+            cursor: pointer;
+            transition: transform 0.2s ease;
+        }
+
+        .folder-card:hover { transform: scale(1.02); }
+
+        .folder-thumb {
+            aspect-ratio: 1;
+            background: var(--border-light);
+            border-radius: var(--radius-md);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 8px;
+        }
+
+        .folder-thumb svg {
+            width: 48px;
+            height: 48px;
+            color: var(--text-tertiary);
+            opacity: 0.4;
+        }
+
+        .folder-name {
+            font-size: 14px;
+            font-weight: 500;
         }
 
         /* ===== 相册Tab ===== */
-        /* 智能分类横向滚动 */
         .smart-categories {
             padding: 16px 20px 0;
         }
@@ -276,7 +377,6 @@
             gap: 16px;
             overflow-x: auto;
             padding-bottom: 8px;
-            -webkit-overflow-scrolling: touch;
             scrollbar-width: none;
         }
 
@@ -305,16 +405,11 @@
             background: linear-gradient(135deg, var(--color-primary-50) 0%, var(--color-primary-100) 100%);
         }
 
-        [data-theme="dark"] .category-thumb-item {
-            background: linear-gradient(135deg, rgba(59,130,246,0.1) 0%, rgba(59,130,246,0.2) 100%);
-        }
-
         .category-name {
             font-size: 12px;
             color: var(--text-secondary);
         }
 
-        /* 所有相册标题 */
         .section-header {
             padding: 20px 20px 12px;
             display: flex;
@@ -351,7 +446,6 @@
             color: var(--text-tertiary);
         }
 
-        /* 相册网格 */
         .album-grid {
             padding: 0 20px;
             display: grid;
@@ -386,13 +480,7 @@
             background: linear-gradient(135deg, var(--color-primary-50) 0%, var(--color-primary-100) 100%);
         }
 
-        [data-theme="dark"] .album-cover-item {
-            background: linear-gradient(135deg, rgba(59,130,246,0.1) 0%, rgba(59,130,246,0.2) 100%);
-        }
-
-        .album-info {
-            padding: 12px;
-        }
+        .album-info { padding: 12px; }
 
         .album-name {
             font-size: 14px;
@@ -409,7 +497,6 @@
         }
 
         /* ===== 共享Tab ===== */
-        /* 共享子Tab */
         .share-tabs {
             padding: 16px 20px 0;
             display: flex;
@@ -424,12 +511,9 @@
             color: var(--text-tertiary);
             cursor: pointer;
             position: relative;
-            transition: color 0.2s ease;
         }
 
-        .share-tab.active {
-            color: var(--color-primary);
-        }
+        .share-tab.active { color: var(--color-primary); }
 
         .share-tab.active::after {
             content: '';
@@ -442,7 +526,6 @@
             border-radius: 1px;
         }
 
-        /* 空状态 */
         .empty-state {
             display: flex;
             flex-direction: column;
@@ -499,7 +582,6 @@
             cursor: pointer;
             padding: 4px 12px;
             border-radius: 8px;
-            transition: all 0.15s ease;
         }
 
         .nav-item.active { color: var(--color-primary); }
@@ -508,33 +590,6 @@
         .nav-icon { width: 23px; height: 23px; }
         .nav-label { font-size: 10px; font-weight: 500; }
 
-        /* ===== FAB ===== */
-        .fab {
-            position: fixed;
-            bottom: 96px;
-            right: 20px;
-            width: 56px;
-            height: 56px;
-            border-radius: 50%;
-            background: var(--color-primary);
-            border: none;
-            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            z-index: 90;
-            transition: all 0.2s ease;
-        }
-
-        .fab:hover {
-            transform: scale(1.08);
-            box-shadow: 0 8px 28px rgba(37, 99, 235, 0.45);
-        }
-
-        .fab:active { transform: scale(0.95); }
-        .fab svg { color: white; }
-
         @media (min-width: 768px) {
             body { max-width: 480px; margin: 0 auto; box-shadow: 0 0 40px rgba(0,0,0,0.08); }
             .bottom-nav {
@@ -542,7 +597,9 @@
                 left: 50%;
                 transform: translateX(-50%);
             }
-            .fab { right: calc(50% - 220px); }
+            .view-toggle-bar {
+                max-width: 480px;
+            }
         }
     </style>
 </head>
@@ -552,19 +609,19 @@
     <div class="header">
         <div class="header-actions">
             <button class="header-icon-btn" title="搜索">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </button>
         </div>
         <div class="header-center">
-            <div class="space-dropdown" onclick="toggleSpace()">
-                <span class="header-title" id="headerTitle">照片</span>
-                <div class="space-arrow" id="spaceArrow"></div>
+            <div class="space-dropdown">
+                <span class="header-title">照片</span>
+                <div class="space-arrow"></div>
             </div>
-            <div class="header-subtitle" id="spaceLabel">个人空间</div>
+            <div class="header-subtitle">个人空间</div>
         </div>
         <div class="header-actions">
             <button class="header-icon-btn" title="更多">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
             </button>
         </div>
     </div>
@@ -576,19 +633,11 @@
         <div class="main-tab" onclick="switchMainTab(this, 'shared')">共享</div>
     </div>
 
-    <!-- 照片Tab内容 -->
+    <!-- 照片Tab -->
     <div class="tab-content active" id="photosTab">
-        <!-- 时间视图切换 -->
-        <div class="time-view-bar">
-            <div class="time-view-btn active" onclick="switchTimeView(this)">天</div>
-            <div class="time-view-btn" onclick="switchTimeView(this)">月</div>
-            <div class="time-view-btn" onclick="switchTimeView(this)">年</div>
-            <div class="time-view-btn" onclick="switchTimeView(this)">文件夹</div>
-        </div>
-
-        <!-- 照片列表 -->
-        <div class="photo-section">
-            <div class="date-header">6月19日</div>
+        <!-- 天视图 -->
+        <div class="day-view" id="dayView">
+            <div class="date-group-header">6月19日</div>
             <div class="photo-grid">
                 <div class="photo-item">
                     <div class="photo-placeholder">
@@ -602,30 +651,43 @@
                 </div>
                 <div class="photo-item">
                     <div class="photo-placeholder">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-video-badge">
-                        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <div class="video-badge">
+                        <div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>
+                        00:40
                     </div>
                 </div>
                 <div class="photo-item">
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                </div>
-                <div class="photo-item">
-                    <div class="photo-placeholder">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    <div class="video-badge">
+                        <div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>
+                        00:37
                     </div>
                 </div>
                 <div class="photo-item">
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </div>
+                    <div class="video-badge">
+                        <div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>
+                        00:02
+                    </div>
+                </div>
+                <div class="photo-item">
+                    <div class="photo-placeholder">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </div>
+                    <div class="video-badge">
+                        <div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>
+                        00:04
                     </div>
                 </div>
             </div>
 
-            <div class="date-header">6月18日</div>
+            <div class="date-group-header">6月18日</div>
             <div class="photo-grid">
                 <div class="photo-item">
                     <div class="photo-placeholder">
@@ -637,15 +699,6 @@
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
                 </div>
-                <div class="photo-item">
-                    <div class="photo-placeholder">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                    </div>
-                </div>
-            </div>
-
-            <div class="date-header">6月17日</div>
-            <div class="photo-grid">
                 <div class="photo-item">
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
@@ -653,11 +706,77 @@
                 </div>
             </div>
         </div>
+
+        <!-- 月视图 -->
+        <div class="month-view" id="monthView" style="display: none;">
+            <div class="month-title">2025年12月</div>
+            <div class="month-grid">
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
+                    <div class="video-badge"><div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>00:40</div>
+                </div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
+                    <div class="video-badge"><div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>00:37</div>
+                </div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
+                    <div class="video-badge"><div class="video-play-icon"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>00:04</div>
+                </div>
+                <div class="photo-item"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+            </div>
+        </div>
+
+        <!-- 年视图 -->
+        <div class="year-view" id="yearView" style="display: none;">
+            <div class="year-group">
+                <div class="year-group-header">2025年 · 中国大陆</div>
+                <div class="year-scroll">
+                    <div class="year-photo"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                    <div class="year-photo"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                    <div class="year-photo"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                </div>
+            </div>
+            <div class="year-group">
+                <div class="year-group-header">2024年 · 中国大陆</div>
+                <div class="year-scroll">
+                    <div class="year-photo"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                    <div class="year-photo"><div class="photo-placeholder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 文件夹视图 -->
+        <div class="folder-view" id="folderView" style="display: none;">
+            <div class="folder-title">文件夹</div>
+            <div class="folder-grid">
+                <div class="folder-card">
+                    <div class="folder-thumb">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <div class="folder-name">MobileBackup</div>
+                </div>
+                <div class="folder-card">
+                    <div class="folder-thumb">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <div class="folder-name">Moments</div>
+                </div>
+                <div class="folder-card">
+                    <div class="folder-thumb">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <div class="folder-name">PhotoLibrary</div>
+                </div>
+            </div>
+        </div>
     </div>
 
-    <!-- 相册Tab内容 -->
+    <!-- 相册Tab -->
     <div class="tab-content" id="albumsTab">
-        <!-- 智能分类 -->
         <div class="smart-categories">
             <div class="category-scroll">
                 <div class="category-item">
@@ -699,11 +818,10 @@
             </div>
         </div>
 
-        <!-- 所有相册 -->
         <div class="section-header">
             <div class="section-title">所有相册 <span class="arrow"></span></div>
             <button class="filter-btn" title="筛选">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
             </button>
         </div>
 
@@ -732,60 +850,36 @@
                     <div class="album-count">1 个项目</div>
                 </div>
             </div>
-            <div class="album-card">
-                <div class="album-cover">
-                    <div class="album-cover-item"></div>
-                    <div class="album-cover-item"></div>
-                    <div class="album-cover-item"></div>
-                    <div class="album-cover-item"></div>
-                </div>
-                <div class="album-info">
-                    <div class="album-name">家庭聚会</div>
-                    <div class="album-count">28 个项目</div>
-                </div>
-            </div>
-            <div class="album-card">
-                <div class="album-cover">
-                    <div class="album-cover-item"></div>
-                    <div class="album-cover-item"></div>
-                    <div class="album-cover-item"></div>
-                    <div class="album-cover-item"></div>
-                </div>
-                <div class="album-info">
-                    <div class="album-name">旅行照片</div>
-                    <div class="album-count">156 个项目</div>
-                </div>
-            </div>
         </div>
     </div>
 
-    <!-- 共享Tab内容 -->
+    <!-- 共享Tab -->
     <div class="tab-content" id="sharedTab">
-        <!-- 共享子Tab -->
         <div class="share-tabs">
-            <div class="share-tab active" onclick="switchShareTab(this)">与我共享</div>
-            <div class="share-tab" onclick="switchShareTab(this)">与他人共享</div>
-            <div class="share-tab" onclick="switchShareTab(this)">照片请求</div>
+            <div class="share-tab active">与我共享</div>
+            <div class="share-tab">与他人共享</div>
+            <div class="share-tab">照片请求</div>
         </div>
-
-        <!-- 空状态 -->
         <div class="empty-state">
             <div class="empty-illustration">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="9" cy="7" r="4"></circle>
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                 </svg>
             </div>
             <div class="empty-text">无相册</div>
         </div>
     </div>
 
-    <!-- FAB -->
-    <button class="fab" title="上传照片" id="fabBtn">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    </button>
+    <!-- 视图切换浮动栏 -->
+    <div class="view-toggle-bar" id="viewToggleBar">
+        <button class="view-toggle-btn active" onclick="switchView(this, 'day')">天</button>
+        <button class="view-toggle-btn" onclick="switchView(this, 'month')">月</button>
+        <button class="view-toggle-btn" onclick="switchView(this, 'year')">年</button>
+        <button class="view-toggle-btn" onclick="switchView(this, 'folder')">文件夹</button>
+    </div>
 
     <!-- 底部导航 -->
     <div class="bottom-nav">
@@ -810,14 +904,6 @@
     <script>
         initTheme();
 
-        // 空间切换
-        let currentSpace = 'personal';
-
-        function toggleSpace() {
-            currentSpace = currentSpace === 'personal' ? 'shared' : 'personal';
-            document.getElementById('spaceLabel').textContent = currentSpace === 'personal' ? '个人空间' : '共享空间';
-        }
-
         // 主Tab切换
         function switchMainTab(el, tab) {
             document.querySelectorAll('.main-tab').forEach(t => t.classList.remove('active'));
@@ -825,31 +911,29 @@
 
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
 
+            const viewBar = document.getElementById('viewToggleBar');
+
             if (tab === 'photos') {
                 document.getElementById('photosTab').classList.add('active');
-                document.getElementById('headerTitle').textContent = '照片';
-                document.getElementById('fabBtn').style.display = 'flex';
+                viewBar.style.display = 'flex';
             } else if (tab === 'albums') {
                 document.getElementById('albumsTab').classList.add('active');
-                document.getElementById('headerTitle').textContent = '相册';
-                document.getElementById('fabBtn').style.display = 'flex';
+                viewBar.style.display = 'none';
             } else if (tab === 'shared') {
                 document.getElementById('sharedTab').classList.add('active');
-                document.getElementById('headerTitle').textContent = '共享';
-                document.getElementById('fabBtn').style.display = 'none';
+                viewBar.style.display = 'none';
             }
         }
 
-        // 时间视图切换
-        function switchTimeView(el) {
-            document.querySelectorAll('.time-view-btn').forEach(b => b.classList.remove('active'));
+        // 视图切换
+        function switchView(el, view) {
+            document.querySelectorAll('.view-toggle-btn').forEach(b => b.classList.remove('active'));
             el.classList.add('active');
-        }
 
-        // 共享Tab切换
-        function switchShareTab(el) {
-            document.querySelectorAll('.share-tab').forEach(t => t.classList.remove('active'));
-            el.classList.add('active');
+            document.getElementById('dayView').style.display = view === 'day' ? 'block' : 'none';
+            document.getElementById('monthView').style.display = view === 'month' ? 'block' : 'none';
+            document.getElementById('yearView').style.display = view === 'year' ? 'block' : 'none';
+            document.getElementById('folderView').style.display = view === 'folder' ? 'block' : 'none';
         }
     </script>
 </body>
