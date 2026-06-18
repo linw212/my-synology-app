@@ -231,7 +231,72 @@
             background: rgba(16, 185, 129, 0.2);
         }
 
-        /* 存储空间项 */
+        /* 存储概览 */
+        .storage-summary {
+            margin-bottom: 12px;
+        }
+
+        .storage-usage {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .storage-used {
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        .storage-total {
+            font-size: 13px;
+            color: var(--text-tertiary);
+        }
+
+        .storage-bar {
+            height: 6px;
+            background: var(--border-primary);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-bottom: 6px;
+        }
+
+        .storage-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
+            border-radius: 3px;
+        }
+
+        .storage-percent {
+            font-size: 12px;
+            color: var(--text-tertiary);
+            text-align: right;
+        }
+
+        /* 展开按钮 */
+        .storage-expand {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 8px;
+            color: var(--color-primary);
+            font-size: 13px;
+            cursor: pointer;
+            border-top: 1px solid var(--border-light);
+            margin-top: 8px;
+        }
+
+        .storage-expand:hover {
+            background: var(--color-primary-50);
+        }
+
+        /* 存储详细信息 */
+        .storage-detail {
+            padding-top: 12px;
+            border-top: 1px solid var(--border-light);
+        }
+
         .storage-item {
             padding: 12px 0;
             border-bottom: 1px solid var(--border-light);
@@ -259,26 +324,11 @@
             color: var(--color-primary);
         }
 
-        .storage-bar {
-            height: 6px;
-            background: var(--border-primary);
-            border-radius: 3px;
-            overflow: hidden;
-            margin-bottom: 6px;
-        }
-
-        .storage-bar-fill {
-            height: 100%;
-            background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
-            border-radius: 3px;
-        }
-
         .storage-item-meta {
             font-size: 12px;
             color: var(--text-tertiary);
         }
 
-        /* 硬盘信息 */
         .storage-drives {
             margin-top: 8px;
             padding-top: 12px;
@@ -321,48 +371,6 @@
 
         .storage-drive-status.good {
             color: var(--color-success);
-        }
-
-        .storage-drive-status.warning {
-            color: var(--color-warning);
-        }
-
-        .storage-info {
-            display: flex;
-            align-items: baseline;
-            gap: 8px;
-            margin-bottom: 16px;
-        }
-
-        .storage-used {
-            font-size: 36px;
-            font-weight: 700;
-        }
-
-        .storage-total {
-            font-size: 14px;
-            color: var(--text-tertiary);
-        }
-
-        .storage-bar {
-            height: 8px;
-            background: var(--border-primary);
-            border-radius: var(--radius-full);
-            overflow: hidden;
-            margin-bottom: 16px;
-        }
-
-        .storage-bar-fill {
-            height: 100%;
-            background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light));
-            border-radius: var(--radius-full);
-        }
-
-        .storage-detail {
-            display: flex;
-            justify-content: space-between;
-            font-size: 12px;
-            color: var(--text-tertiary);
         }
 
         /* 快捷操作 */
@@ -614,46 +622,67 @@
                 <span class="storage-badge">正常</span>
             </div>
 
-            <!-- 存储空间 1 -->
-            <div class="storage-item">
-                <div class="storage-item-header">
-                    <span class="storage-item-name">存储空间 1</span>
-                    <span class="storage-item-percent">65%</span>
+            <!-- 总体使用情况 -->
+            <div class="storage-summary">
+                <div class="storage-usage">
+                    <span class="storage-used">8.45 TB</span>
+                    <span class="storage-total">/ 13.96 TB</span>
                 </div>
                 <div class="storage-bar">
-                    <div class="storage-bar-fill" style="width: 65%;"></div>
+                    <div class="storage-bar-fill" style="width: 60%;"></div>
                 </div>
-                <div class="storage-item-meta">4.59 TB / 6.98 TB</div>
+                <div class="storage-percent">60%</div>
             </div>
 
-            <!-- 存储空间 2 -->
-            <div class="storage-item">
-                <div class="storage-item-header">
-                    <span class="storage-item-name">存储空间 2</span>
-                    <span class="storage-item-percent">55%</span>
-                </div>
-                <div class="storage-bar">
-                    <div class="storage-bar-fill" style="width: 55%;"></div>
-                </div>
-                <div class="storage-item-meta">3.86 TB / 6.98 TB</div>
+            <!-- 展开按钮 -->
+            <div class="storage-expand" onclick="toggleStorageDetail()">
+                <span id="expandText">详细信息</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="expandIcon"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
 
-            <!-- 硬盘信息 -->
-            <div class="storage-drives">
-                <div class="storage-drives-title">硬盘</div>
-                <div class="storage-drive-item">
-                    <div class="storage-drive-info">
-                        <span class="storage-drive-name">硬盘 1</span>
-                        <span class="storage-drive-size">7.28 TB</span>
+            <!-- 详细信息（默认隐藏） -->
+            <div class="storage-detail" id="storageDetail" style="display: none;">
+                <!-- 存储空间 1 -->
+                <div class="storage-item">
+                    <div class="storage-item-header">
+                        <span class="storage-item-name">存储空间 1</span>
+                        <span class="storage-item-percent">65%</span>
                     </div>
-                    <span class="storage-drive-status good">良好</span>
+                    <div class="storage-bar">
+                        <div class="storage-bar-fill" style="width: 65%;"></div>
+                    </div>
+                    <div class="storage-item-meta">4.59 TB / 6.98 TB</div>
                 </div>
-                <div class="storage-drive-item">
-                    <div class="storage-drive-info">
-                        <span class="storage-drive-name">硬盘 2</span>
-                        <span class="storage-drive-size">7.28 TB</span>
+
+                <!-- 存储空间 2 -->
+                <div class="storage-item">
+                    <div class="storage-item-header">
+                        <span class="storage-item-name">存储空间 2</span>
+                        <span class="storage-item-percent">55%</span>
                     </div>
-                    <span class="storage-drive-status good">良好</span>
+                    <div class="storage-bar">
+                        <div class="storage-bar-fill" style="width: 55%;"></div>
+                    </div>
+                    <div class="storage-item-meta">3.86 TB / 6.98 TB</div>
+                </div>
+
+                <!-- 硬盘信息 -->
+                <div class="storage-drives">
+                    <div class="storage-drives-title">硬盘</div>
+                    <div class="storage-drive-item">
+                        <div class="storage-drive-info">
+                            <span class="storage-drive-name">硬盘 1</span>
+                            <span class="storage-drive-size">7.28 TB</span>
+                        </div>
+                        <span class="storage-drive-status good">良好</span>
+                    </div>
+                    <div class="storage-drive-item">
+                        <div class="storage-drive-info">
+                            <span class="storage-drive-name">硬盘 2</span>
+                            <span class="storage-drive-size">7.28 TB</span>
+                        </div>
+                        <span class="storage-drive-status good">良好</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -886,6 +915,23 @@
 
     <script>
         // 使用 navigation.js 中的 setTheme 函数
+
+        // 展开/收起存储详情
+        function toggleStorageDetail() {
+            const detail = document.getElementById('storageDetail');
+            const text = document.getElementById('expandText');
+            const icon = document.getElementById('expandIcon');
+
+            if (detail.style.display === 'none') {
+                detail.style.display = 'block';
+                text.textContent = '收起';
+                icon.style.transform = 'rotate(180deg)';
+            } else {
+                detail.style.display = 'none';
+                text.textContent = '详细信息';
+                icon.style.transform = 'rotate(0deg)';
+            }
+        }
 
         // 初始化：跟随系统
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
