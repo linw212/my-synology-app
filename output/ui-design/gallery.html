@@ -67,11 +67,25 @@
             background-color: var(--bg-primary);
         }
 
-        .header-title {
+        .header-center {
             flex: 1;
+            text-align: center;
+        }
+
+        .header-title {
             font-size: 26px;
             font-weight: 700;
             letter-spacing: -0.5px;
+        }
+
+        .header-subtitle {
+            font-size: 13px;
+            color: var(--text-tertiary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            margin-top: 2px;
         }
 
         .header-actions {
@@ -99,85 +113,78 @@
         }
         [data-theme="dark"] .header-icon-btn:hover { background: rgba(59,130,246,0.15); }
 
-        /* ===== 搜索栏 ===== */
-        .search-section {
-            padding: 16px 20px 0;
-        }
-
-        .search-bar {
+        /* ===== 空间切换下拉 ===== */
+        .space-dropdown {
             display: flex;
             align-items: center;
-            gap: 10px;
-            padding: 12px 16px;
-            background: var(--bg-card);
-            border: 1.5px solid var(--border-primary);
-            border-radius: var(--radius-md);
-            transition: all 0.2s ease;
+            justify-content: center;
+            gap: 4px;
+            cursor: pointer;
         }
 
-        .search-bar:focus-within {
-            border-color: var(--color-primary);
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
-        }
-        [data-theme="dark"] .search-bar:focus-within {
-            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
-        }
-
-        .search-bar svg:first-child {
-            flex-shrink: 0;
-            color: var(--text-tertiary);
+        .space-arrow {
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 5px solid var(--text-tertiary);
+            transition: transform 0.2s ease;
         }
 
-        .search-input {
-            flex: 1;
-            border: none;
-            outline: none;
-            background: transparent;
-            font-size: 15px;
-            color: var(--text-primary);
-            font-family: inherit;
-        }
-
-        .search-input::placeholder {
-            color: var(--text-tertiary);
-        }
-
-        /* ===== 视图切换Tab ===== */
-        .view-tabs {
-            padding: 16px 20px 0;
+        /* ===== 主Tab切换 ===== */
+        .main-tabs {
+            padding: 0 20px;
             display: flex;
-            gap: 0;
             border-bottom: 1px solid var(--border-primary);
         }
 
-        .view-tab {
-            padding: 10px 4px;
-            margin-right: 28px;
-            font-size: 15px;
+        .main-tab {
+            flex: 1;
+            padding: 14px 0;
+            text-align: center;
+            font-size: 14px;
             font-weight: 500;
             color: var(--text-tertiary);
             cursor: pointer;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s ease;
-            white-space: nowrap;
             position: relative;
-            top: 1px;
+            transition: color 0.2s ease;
         }
 
-        .view-tab.active {
+        .main-tab.active {
             color: var(--color-primary);
-            border-bottom-color: var(--color-primary);
         }
 
-        /* ===== 筛选按钮 ===== */
-        .filter-section {
-            padding: 14px 20px 0;
+        .main-tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 20%;
+            right: 20%;
+            height: 2px;
+            background: var(--color-primary);
+            border-radius: 1px;
+        }
+
+        /* ===== 内容区域 ===== */
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* ===== 照片Tab ===== */
+        /* 时间视图切换 */
+        .time-view-bar {
+            padding: 12px 20px;
             display: flex;
             gap: 8px;
+            justify-content: center;
         }
 
-        .filter-chip {
-            padding: 6px 14px;
+        .time-view-btn {
+            padding: 6px 16px;
             font-size: 13px;
             font-weight: 500;
             color: var(--text-secondary);
@@ -188,80 +195,36 @@
             transition: all 0.2s ease;
         }
 
-        .filter-chip.active {
+        .time-view-btn.active {
             background: var(--color-primary);
             color: white;
             border-color: var(--color-primary);
         }
 
-        .filter-chip:not(.active):hover {
-            border-color: var(--color-primary-100);
-            color: var(--color-primary);
+        /* 照片网格 */
+        .photo-section {
+            padding: 0 20px;
         }
 
-        /* ===== 工具栏 ===== */
-        .toolbar {
-            padding: 14px 20px 0;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
+        .date-header {
+            padding: 16px 0 12px;
+            font-size: 16px;
+            font-weight: 600;
         }
 
-        .toolbar-left {
-            font-size: 13px;
-            color: var(--text-tertiary);
-        }
-
-        .toolbar-right {
-            display: flex;
-            gap: 4px;
-        }
-
-        .toolbar-btn {
-            width: 34px;
-            height: 34px;
-            border-radius: var(--radius-sm);
-            background: transparent;
-            border: none;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            color: var(--text-tertiary);
-            transition: all 0.15s ease;
-        }
-
-        .toolbar-btn:hover {
-            background: var(--color-primary-50);
-            color: var(--color-primary);
-        }
-        [data-theme="dark"] .toolbar-btn:hover { background: rgba(59,130,246,0.15); }
-        .toolbar-btn.active { color: var(--color-primary); }
-
-        /* ===== 照片网格 ===== */
         .photo-grid {
-            padding: 12px 20px;
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 4px;
-        }
-
-        .photo-grid.large {
-            grid-template-columns: repeat(2, 1fr);
-            gap: 8px;
+            gap: 3px;
+            border-radius: var(--radius-md);
+            overflow: hidden;
         }
 
         .photo-item {
-            position: relative;
             aspect-ratio: 1;
-            overflow: hidden;
+            position: relative;
             cursor: pointer;
-            background: var(--border-light);
-        }
-
-        .photo-item:first-child {
-            grid-column: span 2;
-            grid-row: span 2;
+            overflow: hidden;
         }
 
         .photo-placeholder {
@@ -278,76 +241,119 @@
             background: linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(59,130,246,0.25) 100%);
         }
 
-        .photo-overlay {
+        .photo-item:first-child {
+            grid-column: span 2;
+            grid-row: span 2;
+        }
+
+        .photo-video-badge {
             position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            padding: 8px;
-            background: linear-gradient(transparent, rgba(0,0,0,0.5));
+            bottom: 6px;
+            right: 6px;
+            width: 20px;
+            height: 20px;
+            background: rgba(0,0,0,0.6);
+            border-radius: 50%;
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            opacity: 0;
-            transition: opacity 0.2s ease;
-        }
-
-        .photo-item:hover .photo-overlay {
-            opacity: 1;
-        }
-
-        .photo-name {
-            font-size: 11px;
-            color: white;
-            font-weight: 500;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .photo-checkbox {
-            position: absolute;
-            top: 8px;
-            left: 8px;
-            width: 22px;
-            height: 22px;
-            border-radius: 6px;
-            background: rgba(255,255,255,0.8);
-            border: 2px solid white;
-            display: none;
-            align-items: center;
             justify-content: center;
+        }
+
+        .photo-video-badge svg {
+            width: 10px;
+            height: 10px;
+            fill: white;
+        }
+
+        /* ===== 相册Tab ===== */
+        /* 智能分类横向滚动 */
+        .smart-categories {
+            padding: 16px 20px 0;
+        }
+
+        .category-scroll {
+            display: flex;
+            gap: 16px;
+            overflow-x: auto;
+            padding-bottom: 8px;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+
+        .category-scroll::-webkit-scrollbar { display: none; }
+
+        .category-item {
+            flex-shrink: 0;
+            text-align: center;
             cursor: pointer;
         }
 
-        body.select-mode .photo-checkbox { display: flex; }
-        .photo-checkbox.checked {
-            background: var(--color-primary);
-            border-color: var(--color-primary);
+        .category-thumb {
+            width: 80px;
+            height: 80px;
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            margin-bottom: 8px;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            grid-template-rows: repeat(2, 1fr);
+            gap: 2px;
+            background: var(--border-light);
         }
-        .photo-checkbox.checked svg { display: block; }
-        .photo-checkbox svg { display: none; }
 
-        /* ===== 日期分组标题 ===== */
-        .date-group {
-            padding: 20px 20px 0;
+        .category-thumb-item {
+            background: linear-gradient(135deg, var(--color-primary-50) 0%, var(--color-primary-100) 100%);
         }
 
-        .date-title {
+        [data-theme="dark"] .category-thumb-item {
+            background: linear-gradient(135deg, rgba(59,130,246,0.1) 0%, rgba(59,130,246,0.2) 100%);
+        }
+
+        .category-name {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* 所有相册标题 */
+        .section-header {
+            padding: 20px 20px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .section-title {
             font-size: 16px;
             font-weight: 600;
-            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
         }
 
-        .date-count {
-            font-size: 13px;
+        .section-title .arrow {
+            width: 0;
+            height: 0;
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-top: 5px solid var(--text-tertiary);
+        }
+
+        .filter-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: var(--radius-sm);
+            background: transparent;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
             color: var(--text-tertiary);
-            font-weight: 400;
         }
 
-        /* ===== 相册视图 ===== */
+        /* 相册网格 */
         .album-grid {
-            padding: 12px 20px;
+            padding: 0 20px;
             display: grid;
             grid-template-columns: repeat(2, 1fr);
             gap: 12px;
@@ -392,11 +398,82 @@
             font-size: 14px;
             font-weight: 500;
             margin-bottom: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
         .album-count {
             font-size: 12px;
             color: var(--text-tertiary);
+        }
+
+        /* ===== 共享Tab ===== */
+        /* 共享子Tab */
+        .share-tabs {
+            padding: 16px 20px 0;
+            display: flex;
+            gap: 24px;
+            border-bottom: 1px solid var(--border-primary);
+        }
+
+        .share-tab {
+            padding: 10px 4px;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-tertiary);
+            cursor: pointer;
+            position: relative;
+            transition: color 0.2s ease;
+        }
+
+        .share-tab.active {
+            color: var(--color-primary);
+        }
+
+        .share-tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--color-primary);
+            border-radius: 1px;
+        }
+
+        /* 空状态 */
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 80px 40px;
+            text-align: center;
+        }
+
+        .empty-illustration {
+            width: 200px;
+            height: 160px;
+            margin-bottom: 24px;
+            background: var(--border-light);
+            border-radius: var(--radius-lg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .empty-illustration svg {
+            width: 80px;
+            height: 80px;
+            color: var(--text-tertiary);
+            opacity: 0.5;
+        }
+
+        .empty-text {
+            font-size: 16px;
+            color: var(--text-secondary);
+            font-weight: 500;
         }
 
         /* ===== 底部导航 ===== */
@@ -473,136 +550,163 @@
 
     <!-- 顶部导航 -->
     <div class="header">
-        <h1 class="header-title">图库</h1>
         <div class="header-actions">
-            <button class="header-icon-btn" title="选择" onclick="toggleSelectMode()">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 11 12 14 22 4"></polyline>
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
-                </svg>
+            <button class="header-icon-btn" title="搜索">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </button>
+        </div>
+        <div class="header-center">
+            <div class="space-dropdown" onclick="toggleSpace()">
+                <span class="header-title" id="headerTitle">照片</span>
+                <div class="space-arrow" id="spaceArrow"></div>
+            </div>
+            <div class="header-subtitle" id="spaceLabel">个人空间</div>
+        </div>
+        <div class="header-actions">
             <button class="header-icon-btn" title="更多">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="19" r="1"></circle>
-                </svg>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
             </button>
         </div>
     </div>
 
-    <!-- 搜索栏 -->
-    <div class="search-section">
-        <div class="search-bar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" class="search-input" placeholder="搜索照片和视频" />
+    <!-- 主Tab -->
+    <div class="main-tabs">
+        <div class="main-tab active" onclick="switchMainTab(this, 'photos')">照片</div>
+        <div class="main-tab" onclick="switchMainTab(this, 'albums')">相册</div>
+        <div class="main-tab" onclick="switchMainTab(this, 'shared')">共享</div>
+    </div>
+
+    <!-- 照片Tab内容 -->
+    <div class="tab-content active" id="photosTab">
+        <!-- 时间视图切换 -->
+        <div class="time-view-bar">
+            <div class="time-view-btn active" onclick="switchTimeView(this)">天</div>
+            <div class="time-view-btn" onclick="switchTimeView(this)">月</div>
+            <div class="time-view-btn" onclick="switchTimeView(this)">年</div>
+            <div class="time-view-btn" onclick="switchTimeView(this)">文件夹</div>
         </div>
-    </div>
 
-    <!-- 视图切换 -->
-    <div class="view-tabs">
-        <div class="view-tab active" onclick="switchView(this, 'timeline')">时间线</div>
-        <div class="view-tab" onclick="switchView(this, 'album')">相册</div>
-    </div>
-
-    <!-- 筛选按钮 -->
-    <div class="filter-section">
-        <div class="filter-chip active" onclick="switchFilter(this)">全部</div>
-        <div class="filter-chip" onclick="switchFilter(this)">照片</div>
-        <div class="filter-chip" onclick="switchFilter(this)">视频</div>
-    </div>
-
-    <!-- 工具栏 -->
-    <div class="toolbar">
-        <div class="toolbar-left">共 1,234 个项目</div>
-        <div class="toolbar-right">
-            <button class="toolbar-btn active" id="smallGridBtn" onclick="switchGrid('small')" title="小图">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-            </button>
-            <button class="toolbar-btn" id="largeGridBtn" onclick="switchGrid('large')" title="大图">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="8" rx="1"/><rect x="3" y="13" width="18" height="8" rx="1"/></svg>
-            </button>
-        </div>
-    </div>
-
-    <!-- 时间线视图 -->
-    <div id="timelineView">
-        <div class="date-group">
-            <div class="date-title">今天 <span class="date-count">12 张</span></div>
-            <div class="photo-grid" id="photoGrid1">
+        <!-- 照片列表 -->
+        <div class="photo-section">
+            <div class="date-header">6月19日</div>
+            <div class="photo-grid">
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">IMG_20260619_001.jpg</span></div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">IMG_002.jpg</span></div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">VID_003.mp4</span></div>
+                    <div class="photo-video-badge">
+                        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    </div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">IMG_004.jpg</span></div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">IMG_005.jpg</span></div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">IMG_006.jpg</span></div>
                 </div>
             </div>
-        </div>
 
-        <div class="date-group">
-            <div class="date-title">昨天 <span class="date-count">8 张</span></div>
+            <div class="date-header">6月18日</div>
             <div class="photo-grid">
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">photo_001.jpg</span></div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">photo_002.jpg</span></div>
                 </div>
                 <div class="photo-item">
-                    <div class="photo-checkbox" onclick="togglePhotoCheck(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
                     <div class="photo-placeholder">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
-                    <div class="photo-overlay"><span class="photo-name">photo_003.jpg</span></div>
+                </div>
+            </div>
+
+            <div class="date-header">6月17日</div>
+            <div class="photo-grid">
+                <div class="photo-item">
+                    <div class="photo-placeholder">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 相册视图（默认隐藏） -->
-    <div id="albumView" style="display: none;">
+    <!-- 相册Tab内容 -->
+    <div class="tab-content" id="albumsTab">
+        <!-- 智能分类 -->
+        <div class="smart-categories">
+            <div class="category-scroll">
+                <div class="category-item">
+                    <div class="category-thumb">
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                    </div>
+                    <div class="category-name">最近添加</div>
+                </div>
+                <div class="category-item">
+                    <div class="category-thumb">
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                    </div>
+                    <div class="category-name">人物</div>
+                </div>
+                <div class="category-item">
+                    <div class="category-thumb">
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                    </div>
+                    <div class="category-name">主题</div>
+                </div>
+                <div class="category-item">
+                    <div class="category-thumb">
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                        <div class="category-thumb-item"></div>
+                    </div>
+                    <div class="category-name">位置</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 所有相册 -->
+        <div class="section-header">
+            <div class="section-title">所有相册 <span class="arrow"></span></div>
+            <button class="filter-btn" title="筛选">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            </button>
+        </div>
+
         <div class="album-grid">
             <div class="album-card">
                 <div class="album-cover">
@@ -612,8 +716,8 @@
                     <div class="album-cover-item"></div>
                 </div>
                 <div class="album-info">
-                    <div class="album-name">相机胶卷</div>
-                    <div class="album-count">1,234 张</div>
+                    <div class="album-name">武术视频教学</div>
+                    <div class="album-count">1 个项目</div>
                 </div>
             </div>
             <div class="album-card">
@@ -624,8 +728,8 @@
                     <div class="album-cover-item"></div>
                 </div>
                 <div class="album-info">
-                    <div class="album-name">家庭照片</div>
-                    <div class="album-count">567 张</div>
+                    <div class="album-name">2022年9月29日</div>
+                    <div class="album-count">1 个项目</div>
                 </div>
             </div>
             <div class="album-card">
@@ -636,8 +740,8 @@
                     <div class="album-cover-item"></div>
                 </div>
                 <div class="album-info">
-                    <div class="album-name">旅行</div>
-                    <div class="album-count">89 张</div>
+                    <div class="album-name">家庭聚会</div>
+                    <div class="album-count">28 个项目</div>
                 </div>
             </div>
             <div class="album-card">
@@ -648,31 +752,50 @@
                     <div class="album-cover-item"></div>
                 </div>
                 <div class="album-info">
-                    <div class="album-name">截图</div>
-                    <div class="album-count">234 张</div>
+                    <div class="album-name">旅行照片</div>
+                    <div class="album-count">156 个项目</div>
                 </div>
             </div>
         </div>
     </div>
 
+    <!-- 共享Tab内容 -->
+    <div class="tab-content" id="sharedTab">
+        <!-- 共享子Tab -->
+        <div class="share-tabs">
+            <div class="share-tab active" onclick="switchShareTab(this)">与我共享</div>
+            <div class="share-tab" onclick="switchShareTab(this)">与他人共享</div>
+            <div class="share-tab" onclick="switchShareTab(this)">照片请求</div>
+        </div>
+
+        <!-- 空状态 -->
+        <div class="empty-state">
+            <div class="empty-illustration">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+            </div>
+            <div class="empty-text">无相册</div>
+        </div>
+    </div>
+
     <!-- FAB -->
-    <button class="fab" title="上传照片">
+    <button class="fab" title="上传照片" id="fabBtn">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     </button>
 
     <!-- 底部导航 -->
     <div class="bottom-nav">
-        <div class="nav-item" onclick="navigateTo('home')">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span class="nav-label">主页</span>
+        <div class="nav-item active" onclick="navigateTo('gallery')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <span class="nav-label">图库</span>
         </div>
         <div class="nav-item" onclick="navigateTo('files')">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
             <span class="nav-label">文件</span>
-        </div>
-        <div class="nav-item active" onclick="navigateTo('gallery')">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            <span class="nav-label">图库</span>
         </div>
         <div class="nav-item" onclick="navigateTo('downloads')">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -680,43 +803,53 @@
         </div>
         <div class="nav-item" onclick="navigateTo('profile')">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span class="nav-label">更多</span>
+            <span class="nav-label">我的</span>
         </div>
     </div>
 
     <script>
         initTheme();
 
-        // 视图切换
-        function switchView(el, view) {
-            document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+        // 空间切换
+        let currentSpace = 'personal';
+
+        function toggleSpace() {
+            currentSpace = currentSpace === 'personal' ? 'shared' : 'personal';
+            document.getElementById('spaceLabel').textContent = currentSpace === 'personal' ? '个人空间' : '共享空间';
+        }
+
+        // 主Tab切换
+        function switchMainTab(el, tab) {
+            document.querySelectorAll('.main-tab').forEach(t => t.classList.remove('active'));
             el.classList.add('active');
 
-            document.getElementById('timelineView').style.display = view === 'timeline' ? 'block' : 'none';
-            document.getElementById('albumView').style.display = view === 'album' ? 'block' : 'none';
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+
+            if (tab === 'photos') {
+                document.getElementById('photosTab').classList.add('active');
+                document.getElementById('headerTitle').textContent = '照片';
+                document.getElementById('fabBtn').style.display = 'flex';
+            } else if (tab === 'albums') {
+                document.getElementById('albumsTab').classList.add('active');
+                document.getElementById('headerTitle').textContent = '相册';
+                document.getElementById('fabBtn').style.display = 'flex';
+            } else if (tab === 'shared') {
+                document.getElementById('sharedTab').classList.add('active');
+                document.getElementById('headerTitle').textContent = '共享';
+                document.getElementById('fabBtn').style.display = 'none';
+            }
         }
 
-        // 筛选切换
-        function switchFilter(el) {
-            document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+        // 时间视图切换
+        function switchTimeView(el) {
+            document.querySelectorAll('.time-view-btn').forEach(b => b.classList.remove('active'));
             el.classList.add('active');
         }
 
-        // 网格大小切换
-        function switchGrid(size) {
-            document.getElementById('smallGridBtn').classList.toggle('active', size === 'small');
-            document.getElementById('largeGridBtn').classList.toggle('active', size === 'large');
-            document.querySelectorAll('.photo-grid').forEach(g => g.classList.toggle('large', size === 'large'));
-        }
-
-        // 选择模式
-        function toggleSelectMode() {
-            document.body.classList.toggle('select-mode');
-        }
-
-        function togglePhotoCheck(el, ev) {
-            el.classList.toggle('checked');
-            if (ev) ev.stopPropagation();
+        // 共享Tab切换
+        function switchShareTab(el) {
+            document.querySelectorAll('.share-tab').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
         }
     </script>
 </body>
