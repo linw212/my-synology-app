@@ -1,0 +1,1470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Synology NAS - 文件管理</title>
+    <script src="navigation.js"></script>
+    <style>
+        :root {
+            --color-primary: #2563EB;
+            --color-primary-light: #3B82F6;
+            --color-primary-50: #EFF6FF;
+            --color-primary-100: #DBEAFE;
+            --color-success: #10B981;
+            --color-success-light: #D1FAE5;
+            --color-warning: #F59E0B;
+            --color-warning-light: #FEF3C7;
+            --color-error: #EF4444;
+            --color-error-light: #FEE2E2;
+
+            --bg-primary: #F8FAFC;
+            --bg-card: #FFFFFF;
+            --text-primary: #0F172A;
+            --text-secondary: #475569;
+            --text-tertiary: #94A3B8;
+            --border-primary: #E2E8F0;
+            --border-light: #F1F5F9;
+
+            --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+            --radius-lg: 20px;
+            --radius-md: 12px;
+            --radius-sm: 8px;
+            --radius-full: 9999px;
+            --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
+            --shadow-fab: 0 6px 20px rgba(37, 99, 235, 0.35);
+        }
+
+        [data-theme="dark"] {
+            --bg-primary: #0F172A;
+            --bg-card: #1E293B;
+            --text-primary: #F8FAFC;
+            --text-secondary: #CBD5E1;
+            --text-tertiary: #64748B;
+            --border-primary: #334155;
+            --border-light: #1E293B;
+            --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.25);
+            --shadow-fab: 0 6px 20px rgba(59, 130, 246, 0.4);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-family);
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding-bottom: 80px;
+        }
+
+        /* ===== 顶部导航栏 ===== */
+        .header {
+            padding: 56px 20px 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background-color: var(--bg-primary);
+        }
+
+        .header-title {
+            flex: 1;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 4px;
+        }
+
+        .header-icon-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: var(--radius-sm);
+            background: transparent;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-secondary);
+            transition: all 0.15s ease;
+        }
+
+        .header-icon-btn:hover {
+            background: var(--color-primary-50);
+            color: var(--color-primary);
+        }
+        [data-theme="dark"] .header-icon-btn:hover { background: rgba(59,130,246,0.15); }
+
+        /* ===== 搜索栏 ===== */
+        .search-section {
+            padding: 16px 20px 0;
+        }
+
+        .search-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 16px;
+            background: var(--bg-card);
+            border: 1.5px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            transition: all 0.2s ease;
+        }
+
+        .search-bar:focus-within {
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+        [data-theme="dark"] .search-bar:focus-within {
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        .search-bar svg:first-child {
+            flex-shrink: 0;
+            color: var(--text-tertiary);
+        }
+
+        .search-input {
+            flex: 1;
+            border: none;
+            outline: none;
+            background: transparent;
+            font-size: 15px;
+            color: var(--text-primary);
+            font-family: inherit;
+        }
+
+        .search-input::placeholder {
+            color: var(--text-tertiary);
+        }
+
+        /* ===== 快速访问卡片 ===== */
+        .quick-access {
+            padding: 20px 20px 0;
+        }
+
+        .quick-access-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-tertiary);
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .quick-access-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+
+        .quick-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            padding: 16px 8px;
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-light);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .quick-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-card);
+            border-color: var(--color-primary-100);
+        }
+
+        .quick-card-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .quick-card-label {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+
+        .quick-card-count {
+            font-size: 11px;
+            color: var(--text-tertiary);
+        }
+
+        /* 图标颜色 */
+        .qc-photo { background: linear-gradient(135deg, #DBEAFE, #93C5FD); color: #1D4ED8; }
+        .qc-doc { background: linear-gradient(135deg, #D1FAE5, #6EE7B7); color: #059669; }
+        .qc-audio { background: linear-gradient(135deg, #FEF3C7, #FDE68A); color: #D97706; }
+        .qc-video { background: linear-gradient(135deg, #E0E7FF, #A5B4FC); color: #4F46E5; }
+
+        [data-theme="dark"] .qc-photo { background: linear-gradient(135deg, rgba(59,130,246,0.2), rgba(59,130,246,0.35)); color: #60A5FA; }
+        [data-theme="dark"] .qc-doc { background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(16,185,129,0.35)); color: #34D399; }
+        [data-theme="dark"] .qc-audio { background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(245,158,11,0.35)); color: #FBBF24; }
+        [data-theme="dark"] .qc-video { background: linear-gradient(135deg, rgba(79,70,229,0.2), rgba(79,70,229,0.35)); color: #818CF8; }
+
+        /* ===== 筛选标签栏 ===== */
+        .filter-bar {
+            padding: 18px 20px 0;
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+
+        .filter-bar::-webkit-scrollbar { display: none; }
+
+        .filter-chip {
+            padding: 7px 16px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: var(--bg-card);
+            border: 1.5px solid var(--border-primary);
+            border-radius: var(--radius-full);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .filter-chip.active {
+            background: var(--color-primary);
+            color: white;
+            border-color: var(--color-primary);
+        }
+
+        .filter-chip:not(.active):hover {
+            border-color: var(--color-primary-100);
+            color: var(--color-primary);
+        }
+
+        /* ===== 工具栏 ===== */
+        .toolbar {
+            padding: 14px 20px 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .toolbar-left {
+            font-size: 13px;
+            color: var(--text-tertiary);
+        }
+
+        .toolbar-right {
+            display: flex;
+            gap: 4px;
+        }
+
+        .toolbar-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: var(--radius-sm);
+            background: transparent;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-tertiary);
+            transition: all 0.15s ease;
+            position: relative;
+        }
+
+        .toolbar-btn:hover {
+            background: var(--color-primary-50);
+            color: var(--color-primary);
+        }
+        [data-theme="dark"] .toolbar-btn:hover { background: rgba(59,130,246,0.15); }
+        .toolbar-btn.active { color: var(--color-primary); }
+
+        /* ===== 文件列表 ===== */
+        .file-list {
+            padding: 12px 20px 0;
+        }
+
+        .file-item {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 14px 8px;
+            border-bottom: 1px solid var(--border-light);
+            cursor: pointer;
+            transition: background 0.15s ease;
+            position: relative;
+        }
+
+        .file-item:hover { background: var(--color-primary-50); }
+        [data-theme="dark"] .file-item:hover { background: rgba(59,130,246,0.08); }
+        .file-item:last-child { border-bottom: none; }
+
+        /* ===== 网格视图模式 ===== */
+        body.grid-view .file-list {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            padding: 12px 20px;
+        }
+
+        body.grid-view .file-item {
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 10px;
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-light);
+            border-bottom: 1px solid var(--border-light);
+            text-align: center;
+        }
+
+        body.grid-view .file-item:hover {
+            border-color: var(--color-primary-100);
+            box-shadow: var(--shadow-card);
+        }
+
+        body.grid-view .file-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+        }
+
+        body.grid-view .file-icon svg {
+            width: 24px;
+            height: 24px;
+        }
+
+        body.grid-view .file-info {
+            width: 100%;
+            min-width: 0;
+        }
+
+        body.grid-view .file-name {
+            font-size: 12px;
+            font-weight: 500;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-bottom: 2px;
+        }
+
+        body.grid-view .file-meta {
+            font-size: 10px;
+        }
+
+        body.grid-view .file-more-btn {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 24px;
+            height: 24px;
+            opacity: 0;
+            transition: opacity 0.15s ease;
+        }
+
+        body.grid-view .file-item:hover .file-more-btn {
+            opacity: 1;
+        }
+
+        body.grid-view .file-checkbox {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            width: 18px;
+            height: 18px;
+        }
+
+        .file-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .file-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .file-name {
+            font-size: 15px;
+            font-weight: 500;
+            margin-bottom: 3px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .file-meta {
+            font-size: 12px;
+            color: var(--text-tertiary);
+        }
+
+        .file-more-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: var(--radius-sm);
+            border: none;
+            background: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-tertiary);
+            flex-shrink: 0;
+            transition: all 0.15s ease;
+        }
+
+        .file-more-btn:hover {
+            background: var(--border-primary);
+            color: var(--text-primary);
+        }
+
+        /* 文件类型颜色 */
+        .ft-folder  { background: var(--color-primary-50); color: var(--color-primary); }
+        .ft-image   { background: var(--color-success-light); color: var(--color-success); }
+        .ft-video   { background: var(--color-error-light); color: var(--color-error); }
+        .ft-audio   { background: var(--color-warning-light); color: var(--color-warning); }
+        .ft-doc     { background: var(--color-primary-50); color: var(--color-primary); }
+        .ft-pdf     { background: #FEE2E2; color: #DC2626; }
+        .ft-zip     { background: var(--color-warning-light); color: var(--color-warning); }
+
+        [data-theme="dark"] .ft-folder  { background: rgba(59,130,246,0.15); }
+        [data-theme="dark"] .ft-image   { background: rgba(16,185,129,0.15); }
+        [data-theme="dark"] .ft-video   { background: rgba(239,68,68,0.15); }
+        [data-theme="dark"] .ft-audio   { background: rgba(245,158,11,0.15); }
+        [data-theme="dark"] .ft-doc     { background: rgba(59,130,246,0.15); }
+        [data-theme="dark"] .ft-pdf     { background: rgba(220,38,38,0.15); }
+        [data-theme="dark"] .ft-zip     { background: rgba(245,158,11,0.15); }
+
+        /* ===== 排序菜单 ===== */
+        .sort-menu {
+            display: none;
+            position: absolute;
+            top: 100%;
+            right: 0;
+            margin-top: 4px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            box-shadow: var(--shadow-card);
+            min-width: 160px;
+            padding: 6px;
+            z-index: 200;
+        }
+
+        .sort-menu.show { display: block; }
+
+        .sort-option {
+            padding: 10px 14px;
+            font-size: 14px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.1s;
+        }
+
+        .sort-option:hover { background: var(--color-primary-50); color: var(--color-primary); }
+        [data-theme="dark"] .sort-option:hover { background: rgba(59,130,246,0.12); }
+        .sort-option.active { color: var(--color-primary); font-weight: 500; }
+        .sort-option .check { margin-left: auto; color: var(--color-primary); }
+
+        /* ===== FAB 按钮 ===== */
+        .fab {
+            position: fixed;
+            bottom: 96px;
+            right: 20px;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: var(--color-primary);
+            border: none;
+            box-shadow: var(--shadow-fab);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 90;
+            transition: all 0.2s ease;
+        }
+
+        .fab:hover {
+            transform: scale(1.08);
+            box-shadow: 0 8px 28px rgba(37, 99, 235, 0.45);
+        }
+
+        .fab:active { transform: scale(0.95); }
+        .fab svg { color: white; }
+
+        /* ===== 多选操作栏 ===== */
+        .selection-bar {
+            position: fixed;
+            bottom: 80px;
+            left: 0;
+            right: 0;
+            background: var(--bg-card);
+            border-top: 1px solid var(--border-primary);
+            padding: 12px 20px;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 90;
+        }
+
+        body.select-mode .selection-bar { display: flex; }
+
+        .selection-info {
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .selection-actions {
+            display: flex;
+            gap: 20px;
+        }
+
+        .sel-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: var(--text-secondary);
+            font-size: 11px;
+            padding: 4px 8px;
+            border-radius: var(--radius-sm);
+            transition: all 0.15s ease;
+        }
+
+        .sel-btn:hover {
+            background: var(--color-primary-50);
+            color: var(--color-primary);
+        }
+        [data-theme="dark"] .sel-btn:hover { background: rgba(59,130,246,0.15); }
+
+        /* ===== 复选框 ===== */
+        .file-checkbox {
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            border: 2px solid var(--border-primary);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.15s ease;
+        }
+
+        body.select-mode .file-checkbox { display: flex; }
+        .file-checkbox.checked {
+            background: var(--color-primary);
+            border-color: var(--color-primary);
+        }
+        .file-checkbox.checked svg { display: block; }
+        .file-checkbox svg { display: none; }
+
+        /* ===== 底部导航 ===== */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--bg-card);
+            border-top: 1px solid var(--border-primary);
+            display: flex;
+            justify-content: space-around;
+            padding: 8px 0;
+            padding-bottom: max(8px, env(safe-area-inset-bottom));
+            z-index: 100;
+        }
+
+        .nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            padding: 4px 12px;
+            border-radius: 8px;
+            transition: all 0.15s ease;
+        }
+
+        .nav-item.active { color: var(--color-primary); }
+        .nav-item:not(.active) { color: var(--text-tertiary); }
+
+        .nav-icon { width: 23px; height: 23px; }
+        .nav-label { font-size: 10px; font-weight: 500; }
+
+        /* ===== 任务面板 ===== */
+        .task-panel {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 1000;
+        }
+
+        .task-panel.show {
+            display: block;
+        }
+
+        .task-panel-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            animation: fadeIn 0.2s ease;
+        }
+
+        .task-panel-content {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--bg-card);
+            border-radius: 20px 20px 0 0;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+
+        .task-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px 20px 0;
+        }
+
+        .task-panel-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .task-panel-close {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--border-light);
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+
+        .task-tabs {
+            display: flex;
+            padding: 16px 20px 0;
+            gap: 8px;
+        }
+
+        .task-tab {
+            padding: 6px 16px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: var(--bg-card);
+            border: 1.5px solid var(--border-primary);
+            border-radius: var(--radius-full);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .task-tab.active {
+            background: var(--color-primary);
+            color: white;
+            border-color: var(--color-primary);
+        }
+
+        .task-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 20px;
+        }
+
+        .task-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 0;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .task-item:last-child { border-bottom: none; }
+
+        .task-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .task-download { background: var(--color-primary-50); color: var(--color-primary); }
+        .task-upload { background: var(--color-success-light); color: var(--color-success); }
+        .task-complete { background: var(--color-success-light); color: var(--color-success); }
+
+        [data-theme="dark"] .task-download { background: rgba(59,130,246,0.15); }
+        [data-theme="dark"] .task-upload { background: rgba(16,185,129,0.15); }
+        [data-theme="dark"] .task-complete { background: rgba(16,185,129,0.15); }
+
+        .task-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .task-name {
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .task-meta {
+            display: flex;
+            gap: 12px;
+            font-size: 12px;
+            color: var(--text-tertiary);
+            margin-bottom: 8px;
+        }
+
+        .task-progress {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .task-progress-bar {
+            flex: 1;
+            height: 4px;
+            background: var(--border-primary);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .task-progress-fill {
+            height: 100%;
+            background: var(--color-primary);
+            border-radius: 2px;
+            transition: width 0.3s ease;
+        }
+
+        .task-progress-fill.upload {
+            background: var(--color-success);
+        }
+
+        .task-percent {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            min-width: 32px;
+            text-align: right;
+        }
+
+        .task-action {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: transparent;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-tertiary);
+            flex-shrink: 0;
+        }
+
+        .task-action:hover {
+            background: var(--border-light);
+            color: var(--text-primary);
+        }
+
+        .task-item.completed .task-name {
+            color: var(--text-tertiary);
+            text-decoration: line-through;
+        }
+
+        .task-status {
+            color: var(--color-success);
+        }
+
+        .task-footer {
+            display: flex;
+            gap: 12px;
+            padding: 16px 20px;
+            border-top: 1px solid var(--border-primary);
+        }
+
+        .task-footer-btn {
+            flex: 1;
+            padding: 12px;
+            font-size: 14px;
+            font-weight: 500;
+            background: var(--border-light);
+            border: none;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            color: var(--text-secondary);
+            transition: all 0.2s ease;
+        }
+
+        .task-footer-btn:hover {
+            background: var(--border-primary);
+        }
+
+        .task-footer-btn.danger {
+            color: var(--color-error);
+        }
+
+        .task-footer-btn.danger:hover {
+            background: var(--color-error-light);
+        }
+
+        /* ===== 文件操作菜单 ===== */
+        .file-context-menu,
+        .batch-more-menu {
+            display: none;
+            position: fixed;
+            background: var(--bg-card);
+            border: 1px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+            padding: 6px;
+            min-width: 180px;
+            z-index: 500;
+        }
+
+        .file-context-menu.show,
+        .batch-more-menu.show {
+            display: block;
+        }
+
+        .menu-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            font-size: 14px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.15s ease;
+        }
+
+        .menu-item:hover {
+            background: var(--color-primary-50);
+            color: var(--color-primary);
+        }
+
+        [data-theme="dark"] .menu-item:hover {
+            background: rgba(59, 130, 246, 0.15);
+        }
+
+        .menu-item svg {
+            flex-shrink: 0;
+        }
+
+        .menu-divider {
+            height: 1px;
+            background: var(--border-primary);
+            margin: 4px 0;
+        }
+
+        .menu-item:last-child {
+            color: var(--color-error);
+        }
+
+        .menu-item:last-child:hover {
+            background: var(--color-error-light);
+            color: var(--color-error);
+        }
+
+        @media (min-width: 768px) {
+            body { max-width: 480px; margin: 0 auto; box-shadow: 0 0 40px rgba(0,0,0,0.08); }
+            .fab { right: calc(50% - 220px); }
+            .bottom-nav,
+            .selection-bar {
+                max-width: 480px;
+                left: 50%;
+                transform: translateX(-50%);
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 顶部导航 -->
+    <div class="header">
+        <h1 class="header-title">文件</h1>
+        <div class="header-actions">
+            <button class="header-icon-btn" title="通知">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+            </button>
+            <button class="header-icon-btn" title="任务" onclick="toggleTaskPanel()">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M7 16V4"></path>
+                    <path d="M7 4L3 8"></path>
+                    <path d="M7 4L11 8"></path>
+                    <path d="M17 8V20"></path>
+                    <path d="M17 20L21 16"></path>
+                    <path d="M17 20L13 16"></path>
+                </svg>
+                <span class="badge-dot" id="taskBadge"></span>
+            </button>
+            <button class="header-icon-btn" title="更多">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="19" r="1"></circle>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- 搜索栏 -->
+    <div class="search-section">
+        <div class="search-bar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" class="search-input" placeholder="搜索文件和文件夹" />
+        </div>
+    </div>
+
+    <!-- 工具栏 -->
+    <div class="toolbar">
+        <div class="toolbar-left">共 12 个项目</div>
+        <div class="toolbar-right">
+            <button class="toolbar-btn" id="sortBtn" onclick="toggleSortMenu()" title="排序">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="18" x2="12" y2="18"/></svg>
+                <div class="sort-menu" id="sortMenu">
+                    <div class="sort-option active" onclick="setSort('name')"><span>名称</span><span class="check">&#10003;</span></div>
+                    <div class="sort-option" onclick="setSort('date')"><span>日期</span></div>
+                    <div class="sort-option" onclick="setSort('size')"><span>大小</span></div>
+                    <div class="sort-option" onclick="setSort('type')"><span>类型</span></div>
+                </div>
+            </button>
+            <button class="toolbar-btn active" id="listViewBtn" onclick="switchView('list')" title="列表">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            </button>
+            <button class="toolbar-btn" id="gridViewBtn" onclick="switchView('grid')" title="网格">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- 文件列表 -->
+    <div class="file-list">
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-folder">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">项目文档</div>
+                <div class="file-meta">2026/06/15 · 12 个文件</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, '项目文档')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-folder">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">照片备份</div>
+                <div class="file-meta">2026/05/20 · 1,234 个文件</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, '照片备份')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-image">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">ubuntu-32x32.png</div>
+                <div class="file-meta">2026/05/03 · 45 KB</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, 'ubuntu-32x32.png')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-doc">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">Java-林万-本科-7年-简历.doc</div>
+                <div class="file-meta">2026/04/21 · 128 KB</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, 'Java-林万-本科-7年-简历.doc')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-pdf">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">Synology_SSO_API_Guide.pdf</div>
+                <div class="file-meta">2026/03/24 · 2.1 MB</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, 'Synology_SSO_API_Guide.pdf')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-video">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">演示视频.mp4</div>
+                <div class="file-meta">2026/03/15 · 1.2 GB</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, '演示视频.mp4')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+        <div class="file-item" oncontextmenu="enterSelectMode(event)">
+            <div class="file-checkbox" onclick="toggleCheckbox(this, event)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="file-icon ft-zip">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+            </div>
+            <div class="file-info">
+                <div class="file-name">project-backup.zip</div>
+                <div class="file-meta">2026/02/28 · 456 MB</div>
+            </div>
+            <button class="file-more-btn" onclick="showFileMenu(event, 'project-backup.zip')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+        </div>
+
+    </div>
+
+    <!-- FAB -->
+    <button class="fab" title="上传 / 新建">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+
+    <!-- 多选操作栏 -->
+    <div class="selection-bar">
+        <div class="selection-info">已选 <strong id="selectedCount">0</strong> 项</div>
+        <div class="selection-actions">
+            <button class="sel-btn" title="下载">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                下载
+            </button>
+            <button class="sel-btn" title="复制">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                复制
+            </button>
+            <button class="sel-btn" title="移动">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/></svg>
+                移动
+            </button>
+            <button class="sel-btn" title="删除">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                删除
+            </button>
+            <button class="sel-btn" title="更多" onclick="toggleBatchMore()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+                更多
+            </button>
+            <button class="sel-btn" title="取消" onclick="exitSelectMode()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                取消
+            </button>
+        </div>
+    </div>
+
+    <!-- 批量更多操作菜单 -->
+    <div class="batch-more-menu" id="batchMoreMenu">
+        <div class="menu-item" onclick="batchAction('lock')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>锁定</span>
+        </div>
+        <div class="menu-item" onclick="batchAction('share')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>共享链接</span>
+        </div>
+        <div class="menu-item" onclick="batchAction('property')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span>属性</span>
+        </div>
+    </div>
+
+    <!-- 单个文件操作菜单 -->
+    <div class="file-context-menu" id="fileContextMenu">
+        <div class="menu-item" onclick="fileAction('open')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>打开</span>
+        </div>
+        <div class="menu-item" onclick="fileAction('download')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>下载</span>
+        </div>
+        <div class="menu-divider"></div>
+        <div class="menu-item" onclick="fileAction('copy')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>复制</span>
+        </div>
+        <div class="menu-item" onclick="fileAction('move')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/></svg>
+            <span>移动</span>
+        </div>
+        <div class="menu-item" onclick="fileAction('rename')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+            <span>重命名</span>
+        </div>
+        <div class="menu-item" onclick="fileAction('share')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span>共享链接</span>
+        </div>
+        <div class="menu-item" onclick="fileAction('lock')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>锁定</span>
+        </div>
+        <div class="menu-divider"></div>
+        <div class="menu-item" onclick="fileAction('delete')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            <span>删除</span>
+        </div>
+        <div class="menu-item" onclick="fileAction('property')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span>属性</span>
+        </div>
+    </div>
+
+    <!-- 底部导航 -->
+    <div class="bottom-nav">
+
+    <!-- 任务面板 -->
+    <div class="task-panel" id="taskPanel">
+        <div class="task-panel-overlay" onclick="toggleTaskPanel()"></div>
+        <div class="task-panel-content">
+            <div class="task-panel-header">
+                <h3 class="task-panel-title">传输任务</h3>
+                <button class="task-panel-close" onclick="toggleTaskPanel()">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+
+            <div class="task-tabs">
+                <div class="task-tab active" onclick="switchTaskTab(this, 'all')">全部</div>
+                <div class="task-tab" onclick="switchTaskTab(this, 'download')">下载</div>
+                <div class="task-tab" onclick="switchTaskTab(this, 'upload')">上传</div>
+            </div>
+
+            <div class="task-list" id="taskList">
+                <!-- 任务项 1 -->
+                <div class="task-item">
+                    <div class="task-icon task-download">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    </div>
+                    <div class="task-info">
+                        <div class="task-name">project-backup.zip</div>
+                        <div class="task-meta">
+                            <span class="task-size">456 MB</span>
+                            <span class="task-speed">12.5 MB/s</span>
+                        </div>
+                        <div class="task-progress">
+                            <div class="task-progress-bar">
+                                <div class="task-progress-fill" style="width: 65%"></div>
+                            </div>
+                            <span class="task-percent">65%</span>
+                        </div>
+                    </div>
+                    <button class="task-action" title="暂停">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                    </button>
+                </div>
+
+                <!-- 任务项 2 -->
+                <div class="task-item">
+                    <div class="task-icon task-upload">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    </div>
+                    <div class="task-info">
+                        <div class="task-name">照片_2026_06.zip</div>
+                        <div class="task-meta">
+                            <span class="task-size">1.2 GB</span>
+                            <span class="task-speed">8.3 MB/s</span>
+                        </div>
+                        <div class="task-progress">
+                            <div class="task-progress-bar">
+                                <div class="task-progress-fill upload" style="width: 32%"></div>
+                            </div>
+                            <span class="task-percent">32%</span>
+                        </div>
+                    </div>
+                    <button class="task-action" title="暂停">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                    </button>
+                </div>
+
+                <!-- 任务项 3 - 已完成 -->
+                <div class="task-item completed">
+                    <div class="task-icon task-complete">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    </div>
+                    <div class="task-info">
+                        <div class="task-name">文档资料.pdf</div>
+                        <div class="task-meta">
+                            <span class="task-size">2.1 MB</span>
+                            <span class="task-status">已完成</span>
+                        </div>
+                    </div>
+                    <button class="task-action" title="删除">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                </div>
+
+                <!-- 任务项 4 - 已完成 -->
+                <div class="task-item completed">
+                    <div class="task-icon task-complete">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    </div>
+                    <div class="task-info">
+                        <div class="task-name">ubuntu-32x32.png</div>
+                        <div class="task-meta">
+                            <span class="task-size">45 KB</span>
+                            <span class="task-status">已完成</span>
+                        </div>
+                    </div>
+                    <button class="task-action" title="删除">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="task-footer">
+                <button class="task-footer-btn">全部暂停</button>
+                <button class="task-footer-btn danger">清除已完成</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="bottom-nav">
+        <div class="nav-item" onclick="navigateTo('home')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span class="nav-label">主页</span>
+        </div>
+        <div class="nav-item active" onclick="navigateTo('files')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            <span class="nav-label">文件</span>
+        </div>
+        <div class="nav-item" onclick="navigateTo('gallery')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <span class="nav-label">图库</span>
+        </div>
+        <div class="nav-item" onclick="navigateTo('downloads')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="nav-label">下载</span>
+        </div>
+        <div class="nav-item" onclick="navigateTo('profile')">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span class="nav-label">更多</span>
+        </div>
+    </div>
+
+    <script>
+        initTheme();
+
+        // 筛选标签切换
+        function switchFilter(el) {
+            document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        // 快速访问过滤
+        function filterByType(type) {
+            // 实际项目中会过滤文件列表
+            console.log('Filter:', type);
+        }
+
+        // 排序菜单
+        function toggleSortMenu() {
+            document.getElementById('sortMenu').classList.toggle('show');
+        }
+
+        function setSort(type) {
+            document.querySelectorAll('.sort-option').forEach(o => o.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            document.getElementById('sortMenu').classList.remove('show');
+        }
+
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('#sortBtn')) {
+                document.getElementById('sortMenu').classList.remove('show');
+            }
+        });
+
+        // 视图切换
+        function switchView(view) {
+            document.getElementById('listViewBtn').classList.toggle('active', view === 'list');
+            document.getElementById('gridViewBtn').classList.toggle('active', view === 'grid');
+
+            // 切换body的class来控制视图模式
+            if (view === 'grid') {
+                document.body.classList.add('grid-view');
+            } else {
+                document.body.classList.remove('grid-view');
+            }
+        }
+
+        // 多选模式
+        let selectedItems = 0;
+
+        function enterSelectMode(e) {
+            e.preventDefault();
+            document.body.classList.add('select-mode');
+            selectedItems = 1;
+            updateSelectionCount();
+        }
+
+        function exitSelectMode() {
+            document.body.classList.remove('select-mode');
+            document.querySelectorAll('.file-checkbox').forEach(cb => cb.classList.remove('checked'));
+            selectedItems = 0;
+            updateSelectionCount();
+        }
+
+        function toggleCheckbox(el, ev) {
+            el.classList.toggle('checked');
+            selectedItems = document.querySelectorAll('.file-checkbox.checked').length;
+            updateSelectionCount();
+            if (ev) ev.stopPropagation();
+        }
+
+        function updateSelectionCount() {
+            document.getElementById('selectedCount').textContent = selectedItems;
+        }
+
+        // 任务面板
+        function toggleTaskPanel() {
+            const panel = document.getElementById('taskPanel');
+            panel.classList.toggle('show');
+        }
+
+        function switchTaskTab(el, tab) {
+            document.querySelectorAll('.task-tab').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+            // 实际项目中这里会过滤任务列表
+        }
+
+        // 文件操作菜单
+        let currentFileName = '';
+
+        function showFileMenu(event, fileName) {
+            event.stopPropagation();
+            currentFileName = fileName;
+
+            const menu = document.getElementById('fileContextMenu');
+            const btn = event.currentTarget;
+            const rect = btn.getBoundingClientRect();
+
+            // 定位菜单
+            menu.style.top = (rect.bottom + 4) + 'px';
+            menu.style.right = (window.innerWidth - rect.right) + 'px';
+            menu.style.left = 'auto';
+
+            // 显示菜单
+            menu.classList.add('show');
+
+            // 点击其他地方关闭菜单
+            setTimeout(() => {
+                document.addEventListener('click', closeFileMenu, { once: true });
+            }, 0);
+        }
+
+        function closeFileMenu() {
+            document.getElementById('fileContextMenu').classList.remove('show');
+        }
+
+        function fileAction(action) {
+            closeFileMenu();
+            console.log(`${action}: ${currentFileName}`);
+            // 实际项目中这里执行文件操作
+        }
+
+        // 批量更多操作菜单
+        function toggleBatchMore() {
+            const menu = document.getElementById('batchMoreMenu');
+            const btn = event.currentTarget;
+            const rect = btn.getBoundingClientRect();
+
+            menu.style.top = (rect.top - menu.offsetHeight - 8) + 'px';
+            menu.style.left = rect.left + 'px';
+
+            menu.classList.toggle('show');
+
+            setTimeout(() => {
+                document.addEventListener('click', closeBatchMore, { once: true });
+            }, 0);
+        }
+
+        function closeBatchMore() {
+            document.getElementById('batchMoreMenu').classList.remove('show');
+        }
+
+        function batchAction(action) {
+            closeBatchMore();
+            console.log(`Batch ${action}`);
+            // 实际项目中这里执行批量操作
+        }
+
+        // 长按进入多选
+        let pressTimer;
+        document.querySelectorAll('.file-item').forEach(item => {
+            item.addEventListener('touchstart', () => {
+                pressTimer = setTimeout(() => document.body.classList.add('select-mode'), 500);
+            });
+            item.addEventListener('touchend', () => clearTimeout(pressTimer));
+            item.addEventListener('touchmove', () => clearTimeout(pressTimer));
+        });
+    </script>
+</body>
+</html>
