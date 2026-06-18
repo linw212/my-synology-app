@@ -18,6 +18,9 @@ function navigateTo(page) {
         case 'profile':
             window.location.href = 'profile.html';
             break;
+        case 'performance':
+            window.location.href = 'performance.html';
+            break;
         case 'all-apps':
             window.location.href = 'all-apps.html';
             break;
