@@ -1,32 +1,41 @@
 // My Synology NAS - 页面跳转功能
 
 // 页面跳转函数
-function navigateTo(page) {
+function navigateTo(page, tab) {
+    let url = '';
     switch(page) {
         case 'home':
-            window.location.href = 'dashboard.html';
+            url = 'dashboard.html';
             break;
         case 'files':
-            window.location.href = 'files.html';
+            url = 'files.html';
             break;
         case 'gallery':
-            window.location.href = 'gallery.html';
+            url = 'gallery.html';
             break;
         case 'downloads':
-            window.location.href = 'downloads.html';
+            url = 'downloads.html';
             break;
         case 'profile':
-            window.location.href = 'profile.html';
+            url = 'profile.html';
             break;
         case 'performance':
-            window.location.href = 'performance.html';
+            url = 'performance.html';
             break;
         case 'all-apps':
-            window.location.href = 'all-apps.html';
+            url = 'all-apps.html';
             break;
         default:
             console.log('Unknown page:', page);
+            return;
     }
+    
+    // 如果有tab参数，添加到URL
+    if (tab) {
+        url += '?tab=' + tab;
+    }
+    
+    window.location.href = url;
 }
 
 // 返回上一页
