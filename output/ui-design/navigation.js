@@ -60,18 +60,18 @@ function setTheme(theme, event) {
 
 // 初始化主题
 function initTheme() {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+    // 默认使用浅色主题
+    document.documentElement.setAttribute('data-theme', 'light');
 
-    // 默认选中"自动"按钮
+    // 默认选中"浅色"按钮
     document.querySelectorAll('.theme-btn').forEach(btn => {
         btn.classList.remove('active');
-        if (btn.textContent.includes('自动')) {
+        if (btn.textContent.includes('浅色')) {
             btn.classList.add('active');
         }
     });
 
-    // 监听系统主题变化
+    // 监听系统主题变化（仅在选择"自动"时生效）
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
         const activeBtn = document.querySelector('.theme-btn.active');
         if (activeBtn && activeBtn.textContent.includes('自动')) {
