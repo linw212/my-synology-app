@@ -447,8 +447,20 @@ class DashboardPage extends StatelessWidget {
   }
 
   Widget _buildRecentActivity(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -460,46 +472,29 @@ class DashboardPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
-                  blurRadius: 20,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                _buildActivityItem(
-                  context,
-                  icon: Icons.insert_drive_file,
-                  iconColor: const Color(0xFF3B82F6),
-                  iconBg: const Color(0xFFEFF6FF),
-                  name: 'report.pdf',
-                  meta: '2 MB • 刚刚',
-                ),
-                _buildActivityItem(
-                  context,
-                  icon: Icons.image,
-                  iconColor: const Color(0xFF10B981),
-                  iconBg: const Color(0xFFD1FAE5),
-                  name: 'photo.jpg',
-                  meta: '3 MB • 2小时前',
-                ),
-                _buildActivityItem(
-                  context,
-                  icon: Icons.video_file,
-                  iconColor: const Color(0xFFF59E0B),
-                  iconBg: const Color(0xFFFEF3C7),
-                  name: 'video.mp4',
-                  meta: '1.2 GB • 昨天',
-                ),
-              ],
-            ),
+          _buildActivityItem(
+            context,
+            icon: Icons.insert_drive_file,
+            iconColor: const Color(0xFF3B82F6),
+            iconBg: const Color(0xFFEFF6FF),
+            name: 'report.pdf',
+            meta: '2 MB • 刚刚',
+          ),
+          _buildActivityItem(
+            context,
+            icon: Icons.image,
+            iconColor: const Color(0xFF10B981),
+            iconBg: const Color(0xFFD1FAE5),
+            name: 'photo.jpg',
+            meta: '3 MB • 2小时前',
+          ),
+          _buildActivityItem(
+            context,
+            icon: Icons.video_file,
+            iconColor: const Color(0xFFF59E0B),
+            iconBg: const Color(0xFFFEF3C7),
+            name: 'video.mp4',
+            meta: '1.2 GB • 昨天',
           ),
         ],
       ),
