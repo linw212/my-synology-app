@@ -10,6 +10,8 @@ class AuthRepository {
 
   User? _currentUser;
   String? _sessionId;
+  String? _server;
+  String? _username;
 
   AuthRepository(this._api, this._prefs);
 
@@ -21,11 +23,28 @@ class AuthRepository {
     if (_sessionId == null) return false;
 
     try {
-      final userInfo = await _api.getFileInfo(sid: _sessionId!);
+      // 先尝试从本地存储读取用户信息
+      final savedUsername = _prefs.getString('username');
+      final savedServer = _prefs.getString('server');
+      _server = savedServer;
+      _username = savedUsername;
+      
+      if (savedUsername != null && savedServer != null) {
+        _currentUser = User(
+          id: '1',
+          username: savedUsername,
+          server: savedServer,
+          isAdmin: false,
+        );
+        return true;
+      }
+      
+      // 如果没有保存的用户信息，调用 API 获取
+      final userInfo = await _api.getFileInfo(sid: _sessionId!, server: savedServer);
       _currentUser = User(
         id: '1',
         username: userInfo['username'] ?? '',
-        server: _prefs.getString('server') ?? '',
+        server: savedServer ?? '',
         isAdmin: userInfo['is_manager'] ?? false,
       );
       return true;
@@ -40,7 +59,10 @@ class AuthRepository {
     required String username,
     required String password,
   }) async {
+    _server = server;
+    _username = username;
     _prefs.setString('server', server);
+    _prefs.setString('username', username);
 
     final result = await _api.login(
       server: server,
@@ -68,7 +90,8 @@ class AuthRepository {
     if (result['requiresOtp'] == true) {
       return LoginResult(
         requiresOtp: true,
-        sessionId: result['sessionId'],
+        token: result['token'],
+        otpTypes: result['otpTypes'],
       );
     }
 
@@ -76,16 +99,26 @@ class AuthRepository {
   }
 
   Future<User> verifyOtp({
-    required String sessionId,
+    required String token,
     required String otp,
   }) async {
     final result = await _api.verifyOtp(
-      sessionId: sessionId,
+      server: _server!,
+      token: token,
       otp: otp,
+      session: 'FileStation',
     );
 
     _sessionId = result['sid'];
     _prefs.setString('session_id', _sessionId!);
+    _prefs.setString('username', _username!);
+    _prefs.setString('server', _server!);
+
+    _currentUser = User(
+      id: '1',
+      username: _username!,
+      server: _server!,
+    );
 
     return _currentUser!;
   }
@@ -101,6 +134,10 @@ class AuthRepository {
 
     _currentUser = null;
     _sessionId = null;
+    _server = null;
+    _username = null;
     await _prefs.remove('session_id');
+    await _prefs.remove('username');
+    await _prefs.remove('server');
   }
 }

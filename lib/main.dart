@@ -58,6 +58,10 @@ class SynologyApp extends StatelessWidget {
             themeMode: themeState.themeMode,
             home: BlocBuilder<AuthBloc, AuthState>(
               builder: (context, authState) {
+                // 初始状态显示加载中，避免显示登录页
+                if (authState is AuthInitial || authState is AuthLoading) {
+                  return const _LoadingScreen();
+                }
                 if (authState is Authenticated) {
                   return const MainShell();
                 }
@@ -67,6 +71,19 @@ class SynologyApp extends StatelessWidget {
             onGenerateRoute: AppRouter.generateRoute,
           );
         },
+      ),
+    );
+  }
+}
+
+class _LoadingScreen extends StatelessWidget {
+  const _LoadingScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: CircularProgressIndicator(),
       ),
     );
   }

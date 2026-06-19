@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../models/user.dart';
@@ -25,11 +26,11 @@ class AuthLoginRequested extends AuthEvent {
 }
 
 class AuthOtpVerified extends AuthEvent {
-  final String sessionId;
+  final String token;
   final String otp;
 
   const AuthOtpVerified({
-    required this.sessionId,
+    required this.token,
     required this.otp,
   });
 }
@@ -61,8 +62,9 @@ class Unauthenticated extends AuthState {
 }
 
 class AuthRequiresOtp extends AuthState {
-  final String sessionId;
-  const AuthRequiresOtp({required this.sessionId});
+  final String token;
+  final List<dynamic> otpTypes;
+  const AuthRequiresOtp({required this.token, required this.otpTypes});
 }
 
 class AuthError extends AuthState {
@@ -98,10 +100,17 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         password: event.password,
       );
       if (result.requiresOtp) {
-        emit(AuthRequiresOtp(sessionId: result.sessionId!));
+        emit(AuthRequiresOtp(
+          token: result.token!,
+          otpTypes: result.otpTypes ?? [],
+        ));
       } else {
         emit(Authenticated(user: result.user!));
       }
+    } on DioException catch (e) {
+      // 网络错误
+      final message = e.error?.toString() ?? '网络错误，请稍后重试';
+      emit(AuthError(message: message));
     } catch (e) {
       emit(AuthError(message: e.toString()));
     }
@@ -111,7 +120,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(const AuthLoading());
     try {
       final user = await _authRepository.verifyOtp(
-        sessionId: event.sessionId,
+        token: event.token,
         otp: event.otp,
       );
       emit(Authenticated(user: user));

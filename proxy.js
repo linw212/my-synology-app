@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+
+/**
+ * 简单的 CORS 代理服务器
+ * 用于开发环境，解决 Flutter Web 跨域问题
+ *
+ * 使用方式：node proxy.js
+ * 然后在 Flutter 中将 API 地址改为 http://localhost:3001
+ */
+
+const http = require('http');
+const https = require('https');
+const url = require('url');
+
+const PORT = 3001;
+
+const server = http.createServer((req, res) => {
+  // 设置 CORS 头 - 必须最优先
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  res.setHeader('Access-Control-Expose-Headers', '*');
+  
+  // 记录请求信息（调试用）
+  console.log(`[Proxy] ${req.method} ${req.url}`);
+  console.log(`[Proxy Headers]`, JSON.stringify(req.headers, null, 2));
+
+  // 处理预检请求 - 立即返回
+  if (req.method === 'OPTIONS') {
+    res.writeHead(200);
+    res.end();
+    return;
+  }
+
+  // 解析请求 URL
+  const parsedUrl = url.parse(req.url, true);
+  const targetUrl = parsedUrl.query.url;
+
+  if (!targetUrl) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Missing url parameter' }));
+    return;
+  }
+
+  console.log(`[Proxy Target] ${targetUrl}`);
+
+  // 解析目标 URL
+  const targetParsed = url.parse(targetUrl);
+  const isHttps = targetParsed.protocol === 'https:';
+  const httpModule = isHttps ? https : http;
+
+  // 构建请求选项
+  const options = {
+    hostname: targetParsed.hostname,
+    port: targetParsed.port || (isHttps ? 443 : 80),
+    path: targetParsed.path,
+    method: req.method,
+    headers: {
+      ...req.headers,
+      host: targetParsed.hostname,
+    },
+    // 忽略 SSL 证书错误（开发环境）
+    rejectUnauthorized: false,
+  };
+
+  // 移除不需要转发的头
+  delete options.headers['origin'];
+  delete options.headers['referer'];
+  delete options.headers['host'];
+  delete options.headers['accept-encoding'];
+  delete options.headers['content-length'];
+
+  const proxyReq = httpModule.request(options, (proxyRes) => {
+    console.log(`[Proxy Response] ${proxyRes.statusCode} from ${targetUrl}`);
+    
+    // 设置 CORS 头
+    proxyRes.headers['access-control-allow-origin'] = '*';
+    proxyRes.headers['access-control-allow-methods'] = 'GET, POST, OPTIONS, PUT, DELETE';
+    proxyRes.headers['access-control-allow-headers'] = '*';
+    proxyRes.headers['access-control-allow-credentials'] = 'true';
+
+    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+    proxyRes.pipe(res);
+  });
+
+  proxyReq.on('error', (error) => {
+    console.error(`[Proxy Error] ${error.message}`);
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: error.message }));
+  });
+
+  req.pipe(proxyReq);
+});
+
+server.listen(PORT, () => {
+  console.log(`CORS Proxy Server running at http://localhost:${PORT}`);
+  console.log(`Usage: http://localhost:${PORT}/?url=<target_url>`);
+});
