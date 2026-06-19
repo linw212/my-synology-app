@@ -9,6 +9,7 @@ import 'core/api/synology_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
 import 'core/theme/bloc/theme_bloc.dart';
+import 'core/crypto/crypto_service.dart';
 import 'features/dashboard/pages/dashboard_page.dart';
 import 'features/files/pages/files_page.dart';
 import 'features/gallery/pages/gallery_page.dart';
@@ -19,6 +20,9 @@ import 'features/auth/pages/login_page.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // 初始化加密服务
+  await CryptoService.init();
+  
   final prefs = await SharedPreferences.getInstance();
   final dio = Dio();
   final api = SynologyApi(dio);

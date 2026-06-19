@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api/synology_api.dart';
+import '../../crypto/crypto_service.dart';
 import '../models/login_history.dart';
 import '../models/login_result.dart';
 import '../models/user.dart';
@@ -56,7 +57,10 @@ class AuthRepository {
     if (!history.isTrustedDevice) {
       throw Exception('设备未信任，需要先通过 OTP 验证');
     }
-    if (history.password.isEmpty) {
+    
+    // 解密密码
+    final decryptedPassword = await _historyRepository.getDecryptedPassword(history);
+    if (decryptedPassword.isEmpty) {
       throw Exception('历史记录中没有密码，请重新输入');
     }
 
@@ -65,21 +69,17 @@ class AuthRepository {
     _server = history.server;
     _displayServer = history.server;
     _username = history.username;
-    _password = history.password;
+    _password = decryptedPassword;
 
     final result = await _api.loginByDevice(
       server: history.server,
       account: history.username,
-      password: history.password,
+      password: decryptedPassword,
       deviceId: history.deviceId!,
       deviceToken: history.deviceToken!,
       session: 'FileStation',
     );
 
-    _server = history.server;
-    _displayServer = history.server;
-    _username = history.username;
-    _password = history.password;
     _sessionId = result['sid'];
     _prefs.setString('session_id', _sessionId!);
     _prefs.setString('username', _username!);
