@@ -57,6 +57,17 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               right: 0,
               child: _buildViewToggleBar(context),
             ),
+          
+          // 上传悬浮按钮
+          Positioned(
+            right: 20,
+            bottom: 100,
+            child: FloatingActionButton(
+              onPressed: () {},
+              backgroundColor: const Color(0xFF2563EB),
+              child: const Icon(Icons.add_photo_alternate, color: Colors.white),
+            ),
+          ),
         ],
       );
   }
