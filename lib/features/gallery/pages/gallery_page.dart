@@ -50,10 +50,10 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
             ],
           ),
           
-          // 视图切换浮动栏
+          // 视图切换浮动栏（仅在照片Tab显示）
           if (_tabController.index == 0)
             Positioned(
-              bottom: 90,
+              bottom: 80,  // 底部导航栏上方
               left: 0,
               right: 0,
               child: _buildViewToggleBar(context),
@@ -159,46 +159,259 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   }
 
   Widget _buildPhotosTab(BuildContext context) {
+    switch (_viewMode) {
+      case 'day':
+        return _buildDayView(context);
+      case 'month':
+        return _buildMonthView(context);
+      case 'year':
+        return _buildYearView(context);
+      case 'folder':
+        return _buildFolderView(context);
+      default:
+        return _buildDayView(context);
+    }
+  }
+
+  // 天视图
+  Widget _buildDayView(BuildContext context) {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 日期标题
-          Text(
-            '2026年6月19日',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
-          
-          // 照片网格
-          _buildPhotoGrid(context),
-          
+          _buildDateGroup(context, '2026年6月19日', 3),
           const SizedBox(height: 24),
-          
-          // 另一个日期组
-          Text(
-            '2026年6月18日',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
-          
-          // 照片网格2
-          _buildPhotoGrid(context),
+          _buildDateGroup(context, '2026年6月18日', 4),
+          const SizedBox(height: 24),
+          _buildDateGroup(context, '2026年6月15日', 2),
         ],
       ),
     );
   }
 
-  Widget _buildPhotoGrid(BuildContext context) {
+  Widget _buildDateGroup(BuildContext context, String date, int count) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          date,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildPhotoGrid(context, count),
+      ],
+    );
+  }
+
+  // 月视图
+  Widget _buildMonthView(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '2026年6月',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildMonthGrid(context),
+          const SizedBox(height: 24),
+          Text(
+            '2026年5月',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildMonthGrid(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMonthGrid(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 4,
+          mainAxisSpacing: 3,
+          crossAxisSpacing: 3,
+        ),
+        itemCount: 16,
+        itemBuilder: (context, index) {
+          return Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFFEFF6FF),
+                  const Color(0xFFDBEAFE),
+                ],
+              ),
+            ),
+            child: Center(
+              child: Icon(
+                Icons.image,
+                color: const Color(0xFF3B82F6).withOpacity(0.5),
+                size: 20,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // 年视图
+  Widget _buildYearView(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildYearGroup(context, '2026年', '台北'),
+          const SizedBox(height: 24),
+          _buildYearGroup(context, '2025年', '上海'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildYearGroup(BuildContext context, String year, String location) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$year · $location',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 80,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemCount: 8,
+            itemBuilder: (context, index) {
+              return Container(
+                width: index == 0 ? 120 : 80,
+                height: 80,
+                margin: const EdgeInsets.only(right: 3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      const Color(0xFFEFF6FF),
+                      const Color(0xFFDBEAFE),
+                    ],
+                  ),
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.image,
+                    color: const Color(0xFF3B82F6).withOpacity(0.5),
+                    size: 20,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // 文件夹视图
+  Widget _buildFolderView(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '文件夹',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 16),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 1,
+            ),
+            itemCount: 6,
+            itemBuilder: (context, index) {
+              return _buildFolderCard(context, '文件夹 ${index + 1}');
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFolderCard(BuildContext context, String name) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant.withAlpha(128),
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 80,
+            height: 80,
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceVariant,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              Icons.folder,
+              color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.4),
+              size: 48,
+            ),
+          ),
+          Text(
+            name,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPhotoGrid(BuildContext context, [int count = 9]) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: GridView.builder(
@@ -209,7 +422,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           mainAxisSpacing: 3,
           crossAxisSpacing: 3,
         ),
-        itemCount: 9,
+        itemCount: count,
         itemBuilder: (context, index) {
           final isFirst = index == 0;
           return Container(

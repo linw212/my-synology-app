@@ -9,25 +9,22 @@ class FilesPage extends StatefulWidget {
 
 class _FilesPageState extends State<FilesPage> {
   bool _isGridView = false;
-  String _selectedFilter = '全部';
+  String _sortBy = 'name';
   
   // 模拟文件数据
   final List<Map<String, dynamic>> _files = [
-    {'name': 'Documents', 'isdir': true, 'size': 0, 'mtime': 1718000000, 'count': 25},
-    {'name': 'Photos', 'isdir': true, 'size': 0, 'mtime': 1718000000, 'count': 1234},
-    {'name': 'Videos', 'isdir': true, 'size': 0, 'mtime': 1718000000, 'count': 56},
-    {'name': 'Music', 'isdir': true, 'size': 0, 'mtime': 1718000000, 'count': 789},
-    {'name': 'report.pdf', 'isdir': false, 'size': 2048576, 'mtime': 1718000000},
-    {'name': 'photo.jpg', 'isdir': false, 'size': 3145728, 'mtime': 1718000000},
-    {'name': 'video.mp4', 'isdir': false, 'size': 1073741824, 'mtime': 1718000000},
-    {'name': 'document.docx', 'isdir': false, 'size': 524288, 'mtime': 1718000000},
-    {'name': 'presentation.pptx', 'isdir': false, 'size': 15728640, 'mtime': 1718000000},
-    {'name': 'spreadsheet.xlsx', 'isdir': false, 'size': 1048576, 'mtime': 1718000000},
+    {'name': '项目文档', 'isdir': true, 'size': 0, 'mtime': '2026/06/15', 'count': 12},
+    {'name': '照片备份', 'isdir': true, 'size': 0, 'mtime': '2026/05/20', 'count': 1234},
+    {'name': 'ubuntu-32x32.png', 'isdir': false, 'size': 45000, 'mtime': '2026/05/03'},
+    {'name': 'Java-林万-本科-7年-简历.doc', 'isdir': false, 'size': 128000, 'mtime': '2026/04/21'},
+    {'name': 'Synology_SSO_API_Guide.pdf', 'isdir': false, 'size': 2100000, 'mtime': '2026/03/24'},
+    {'name': '演示视频.mp4', 'isdir': false, 'size': 1200000000, 'mtime': '2026/03/15'},
+    {'name': 'project-backup.zip', 'isdir': false, 'size': 456000000, 'mtime': '2026/02/28'},
   ];
 
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
     if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
@@ -58,8 +55,47 @@ class _FilesPageState extends State<FilesPage> {
       case 'mp3':
       case 'wav':
         return Icons.audio_file;
+      case 'zip':
+      case 'rar':
+      case '7z':
+        return Icons.archive;
       default:
         return Icons.insert_drive_file;
+    }
+  }
+
+  Color _getFileIconBg(String filename) {
+    final ext = filename.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'pdf':
+        return const Color(0xFFFEE2E2);
+      case 'doc':
+      case 'docx':
+        return const Color(0xFFEFF6FF);
+      case 'xls':
+      case 'xlsx':
+        return const Color(0xFFD1FAE5);
+      case 'ppt':
+      case 'pptx':
+        return const Color(0xFFFEF3C7);
+      case 'jpg':
+      case 'jpeg':
+      case 'png':
+      case 'gif':
+        return const Color(0xFFD1FAE5);
+      case 'mp4':
+      case 'avi':
+      case 'mkv':
+        return const Color(0xFFFEE2E2);
+      case 'mp3':
+      case 'wav':
+        return const Color(0xFFFEF3C7);
+      case 'zip':
+      case 'rar':
+      case '7z':
+        return const Color(0xFFFEF3C7);
+      default:
+        return const Color(0xFFEFF6FF);
     }
   }
 
@@ -67,30 +103,34 @@ class _FilesPageState extends State<FilesPage> {
     final ext = filename.split('.').last.toLowerCase();
     switch (ext) {
       case 'pdf':
-        return const Color(0xFFEF4444);
+        return const Color(0xFFDC2626);
       case 'doc':
       case 'docx':
-        return const Color(0xFF3B82F6);
+        return const Color(0xFF2563EB);
       case 'xls':
       case 'xlsx':
-        return const Color(0xFF10B981);
+        return const Color(0xFF059669);
       case 'ppt':
       case 'pptx':
-        return const Color(0xFFF59E0B);
+        return const Color(0xFFD97706);
       case 'jpg':
       case 'jpeg':
       case 'png':
       case 'gif':
-        return const Color(0xFF8B5CF6);
+        return const Color(0xFF059669);
       case 'mp4':
       case 'avi':
       case 'mkv':
-        return const Color(0xFFEC4899);
+        return const Color(0xFFDC2626);
       case 'mp3':
       case 'wav':
-        return const Color(0xFFF97316);
+        return const Color(0xFFD97706);
+      case 'zip':
+      case 'rar':
+      case '7z':
+        return const Color(0xFFD97706);
       default:
-        return const Color(0xFF6B7280);
+        return const Color(0xFF2563EB);
     }
   }
 
@@ -104,12 +144,6 @@ class _FilesPageState extends State<FilesPage> {
           
           // 搜索栏
           _buildSearchBar(context),
-          
-          // 快速访问
-          _buildQuickAccess(context),
-          
-          // 筛选标签
-          _buildFilterBar(context),
           
           // 工具栏
           _buildToolbar(context),
@@ -135,7 +169,7 @@ class _FilesPageState extends State<FilesPage> {
         children: [
           const Expanded(
             child: Text(
-              '文件管理',
+              '文件',
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w700,
@@ -143,13 +177,12 @@ class _FilesPageState extends State<FilesPage> {
               ),
             ),
           ),
-          Row(
-            children: [
-              _buildHeaderButton(context, Icons.search),
-              _buildHeaderButton(context, Icons.notifications_outlined),
-              _buildHeaderButton(context, Icons.more_vert),
-            ],
-          ),
+          // 通知按钮
+          _buildHeaderButton(context, Icons.notifications_outlined),
+          // 任务按钮（上下箭头）
+          _buildHeaderButton(context, Icons.swap_vert),
+          // 更多按钮
+          _buildHeaderButton(context, Icons.more_vert),
         ],
       ),
     );
@@ -186,152 +219,26 @@ class _FilesPageState extends State<FilesPage> {
             Icon(
               Icons.search,
               color: Theme.of(context).colorScheme.onSurfaceVariant,
-              size: 20,
+              size: 18,
             ),
             const SizedBox(width: 10),
-            Text(
-              '搜索文件和文件夹',
-              style: TextStyle(
-                fontSize: 15,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            Expanded(
+              child: TextField(
+                decoration: InputDecoration(
+                  hintText: '搜索文件和文件夹',
+                  hintStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 15,
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                style: const TextStyle(fontSize: 15),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildQuickAccess(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '快速访问',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 12),
-          GridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 4,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            children: [
-              _buildQuickCard(context, '照片', Icons.photo, const Color(0xFF3B82F6), const Color(0xFFEFF6FF), '1,234'),
-              _buildQuickCard(context, '文档', Icons.description, const Color(0xFF10B981), const Color(0xFFD1FAE5), '89'),
-              _buildQuickCard(context, '音频', Icons.music_note, const Color(0xFFF59E0B), const Color(0xFFFEF3C7), '567'),
-              _buildQuickCard(context, '视频', Icons.videocam, const Color(0xFF6366F1), const Color(0xFFE0E7FF), '234'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickCard(
-    BuildContext context,
-    String label,
-    IconData icon,
-    Color color,
-    Color bgColor,
-    String count,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.outlineVariant.withAlpha(128),
-        ),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? color.withAlpha(51)
-                  : bgColor,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Text(
-            count,
-            style: TextStyle(
-              fontSize: 11,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterBar(BuildContext context) {
-    final filters = ['全部', '最近访问', '收藏', '已标记', '离线可用'];
-    
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-      height: 55,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        itemCount: filters.length,
-        itemBuilder: (context, index) {
-          final filter = filters[index];
-          final isSelected = _selectedFilter == filter;
-          
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () => setState(() => _selectedFilter = filter),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? const Color(0xFF2563EB)
-                      : Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(9999),
-                  border: Border.all(
-                    color: isSelected
-                        ? const Color(0xFF2563EB)
-                        : Theme.of(context).colorScheme.outlineVariant,
-                    width: 1.5,
-                  ),
-                ),
-                child: Text(
-                  filter,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: isSelected
-                        ? Colors.white
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -351,9 +258,18 @@ class _FilesPageState extends State<FilesPage> {
           ),
           Row(
             children: [
-              _buildToolbarButton(context, Icons.sort, false),
-              _buildToolbarButton(context, Icons.view_list, !_isGridView),
-              _buildToolbarButton(context, Icons.grid_view, _isGridView),
+              // 排序按钮
+              _buildToolbarButton(context, Icons.sort, false, onTap: () {
+                _showSortMenu(context);
+              }),
+              // 列表视图
+              _buildToolbarButton(context, Icons.view_list, !_isGridView, onTap: () {
+                setState(() => _isGridView = false);
+              }),
+              // 网格视图
+              _buildToolbarButton(context, Icons.grid_view, _isGridView, onTap: () {
+                setState(() => _isGridView = true);
+              }),
             ],
           ),
         ],
@@ -361,22 +277,64 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  Widget _buildToolbarButton(BuildContext context, IconData icon, bool isActive) {
-    return Container(
-      width: 34,
-      height: 34,
-      margin: const EdgeInsets.only(left: 4),
-      decoration: BoxDecoration(
-        color: isActive ? const Color(0xFFEFF6FF) : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+  Widget _buildToolbarButton(BuildContext context, IconData icon, bool isActive, {VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        margin: const EdgeInsets.only(left: 4),
+        decoration: BoxDecoration(
+          color: isActive ? const Color(0xFFEFF6FF) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(
+          icon,
+          size: 18,
+          color: isActive
+              ? const Color(0xFF2563EB)
+              : Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       ),
-      child: Icon(
-        icon,
-        size: 18,
-        color: isActive
-            ? const Color(0xFF2563EB)
-            : Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+  }
+
+  void _showSortMenu(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '排序方式',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildSortOption('名称', 'name'),
+            _buildSortOption('日期', 'date'),
+            _buildSortOption('大小', 'size'),
+            _buildSortOption('类型', 'type'),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildSortOption(String label, String value) {
+    final isActive = _sortBy == value;
+    return ListTile(
+      title: Text(label),
+      trailing: isActive ? const Icon(Icons.check, color: Color(0xFF2563EB)) : null,
+      onTap: () {
+        setState(() => _sortBy = value);
+        Navigator.pop(context);
+      },
     );
   }
 
@@ -410,12 +368,12 @@ class _FilesPageState extends State<FilesPage> {
                     decoration: BoxDecoration(
                       color: isDir
                           ? const Color(0xFFEFF6FF)
-                          : _getFileIconColor(file['name']).withAlpha(26),
+                          : _getFileIconBg(file['name']),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
                       isDir ? Icons.folder : _getFileIcon(file['name']),
-                      color: isDir ? const Color(0xFF3B82F6) : _getFileIconColor(file['name']),
+                      color: isDir ? const Color(0xFF2563EB) : _getFileIconColor(file['name']),
                       size: 22,
                     ),
                   ),
@@ -432,12 +390,14 @@ class _FilesPageState extends State<FilesPage> {
                             fontSize: 15,
                             fontWeight: FontWeight.w500,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 3),
                         Text(
                           isDir
-                              ? '${file['count']} 个项目'
-                              : _formatSize(file['size']),
+                              ? '${file['mtime']} · ${file['count']} 个文件'
+                              : '${file['mtime']} · ${_formatSize(file['size'])}',
                           style: TextStyle(
                             fontSize: 12,
                             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -448,16 +408,19 @@ class _FilesPageState extends State<FilesPage> {
                   ),
                   
                   // 更多按钮
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.more_vert,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      size: 20,
+                  GestureDetector(
+                    onTap: () => _showFileMenu(context, file),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.more_vert,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        size: 18,
+                      ),
                     ),
                   ),
                 ],
@@ -499,13 +462,13 @@ class _FilesPageState extends State<FilesPage> {
                 height: 48,
                 decoration: BoxDecoration(
                   color: isDir
-                      ? const Color(0xFFFEF3C7)
-                      : _getFileIconColor(file['name']).withAlpha(26),
+                      ? const Color(0xFFEFF6FF)
+                      : _getFileIconBg(file['name']),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   isDir ? Icons.folder : _getFileIcon(file['name']),
-                  color: isDir ? const Color(0xFFF59E0B) : _getFileIconColor(file['name']),
+                  color: isDir ? const Color(0xFF2563EB) : _getFileIconColor(file['name']),
                   size: 24,
                 ),
               ),
@@ -524,6 +487,63 @@ class _FilesPageState extends State<FilesPage> {
           ),
         );
       },
+    );
+  }
+
+  void _showFileMenu(BuildContext context, Map<String, dynamic> file) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 标题
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              child: Text(
+                file['name'],
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            
+            // 菜单项
+            _buildMenuItem(context, Icons.folder_open, '打开'),
+            _buildMenuItem(context, Icons.download, '下载'),
+            const Divider(height: 1),
+            _buildMenuItem(context, Icons.copy, '复制'),
+            _buildMenuItem(context, Icons.drive_file_move, '移动'),
+            _buildMenuItem(context, Icons.edit, '重命名'),
+            _buildMenuItem(context, Icons.share, '共享链接'),
+            _buildMenuItem(context, Icons.lock, '锁定'),
+            const Divider(height: 1),
+            _buildMenuItem(context, Icons.delete, '删除', isDestructive: true),
+            _buildMenuItem(context, Icons.info_outline, '属性'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMenuItem(BuildContext context, IconData icon, String label, {bool isDestructive = false}) {
+    return ListTile(
+      leading: Icon(
+        icon,
+        color: isDestructive ? const Color(0xFFEF4444) : Theme.of(context).colorScheme.onSurfaceVariant,
+        size: 22,
+      ),
+      title: Text(
+        label,
+        style: TextStyle(
+          color: isDestructive ? const Color(0xFFEF4444) : null,
+        ),
+      ),
+      onTap: () => Navigator.pop(context),
     );
   }
 }
