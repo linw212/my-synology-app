@@ -4,15 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 
 import 'app/themes/app_theme.dart';
+import 'app/routes/app_router.dart';
 import 'core/api/synology_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
 import 'core/theme/bloc/theme_bloc.dart';
-import 'features/dashboard/pages/dashboard_page.dart';
-import 'features/files/pages/files_page.dart';
-import 'features/gallery/pages/gallery_page.dart';
-import 'features/downloads/pages/downloads_page.dart';
-import 'features/settings/pages/settings_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,74 +50,15 @@ class SynologyApp extends StatelessWidget {
       ],
       child: BlocBuilder<ThemeBloc, ThemeState>(
         builder: (context, themeState) {
-          return MaterialApp(
+          return MaterialApp.router(
             title: 'My Synology NAS',
             debugShowCheckedModeBanner: false,
             theme: themeState.lightTheme,
             darkTheme: themeState.darkTheme,
             themeMode: themeState.themeMode,
-            home: const MainApp(),
+            routerConfig: appRouter,
           );
         },
-      ),
-    );
-  }
-}
-
-class MainApp extends StatefulWidget {
-  const MainApp({super.key});
-
-  @override
-  State<MainApp> createState() => _MainAppState();
-}
-
-class _MainAppState extends State<MainApp> {
-  int _currentIndex = 0;
-
-  final List<Widget> _pages = [
-    const DashboardPage(),
-    const FilesPage(),
-    const GalleryPage(),
-    const DownloadsPage(),
-    const SettingsPage(),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: _pages[_currentIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
-        onDestinationSelected: (index) {
-          setState(() => _currentIndex = index);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: '首页',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.folder_outlined),
-            selectedIcon: Icon(Icons.folder),
-            label: '文件',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.photo_library_outlined),
-            selectedIcon: Icon(Icons.photo_library),
-            label: '图库',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.download_outlined),
-            selectedIcon: Icon(Icons.download),
-            label: '下载',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outlined),
-            selectedIcon: Icon(Icons.person),
-            label: '我的',
-          ),
-        ],
       ),
     );
   }
