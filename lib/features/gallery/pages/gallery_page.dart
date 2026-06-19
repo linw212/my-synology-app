@@ -52,7 +52,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           // 视图切换浮动栏（仅在照片Tab显示）
           if (_tabController.index == 0)
             Positioned(
-              bottom: 70,
+              bottom: 80,
               left: 0,
               right: 0,
               child: _buildViewToggleBar(context),
@@ -66,49 +66,56 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       padding: const EdgeInsets.fromLTRB(20, 60, 20, 0),
       child: Row(
         children: [
-          // 空间切换
-          GestureDetector(
-            onTap: () {},
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+          // 左侧搜索按钮
+          IconButton(
+            icon: const Icon(Icons.search, size: 22),
+            onPressed: () {},
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+          
+          // 中间标题区域
+          Expanded(
+            child: GestureDetector(
+              onTap: () {},
+              child: Column(
                 children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text(
+                        '照片',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                   Text(
                     '个人空间',
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Theme.of(context).colorScheme.primary,
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.keyboard_arrow_down,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ],
               ),
             ),
           ),
-          const Spacer(),
           
-          // 操作按钮
+          // 右侧更多按钮
           IconButton(
-            icon: const Icon(Icons.search),
+            icon: const Icon(Icons.more_vert, size: 22),
             onPressed: () {},
-          ),
-          IconButton(
-            icon: const Icon(Icons.more_vert),
-            onPressed: () {},
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
           ),
         ],
       ),
