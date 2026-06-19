@@ -52,7 +52,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           // 视图切换浮动栏（仅在照片Tab显示）
           if (_tabController.index == 0)
             Positioned(
-              bottom: 80,
+              bottom: 85,
               left: 0,
               right: 0,
               child: _buildViewToggleBar(context),
@@ -79,9 +79,11 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
             child: GestureDetector(
               onTap: () {},
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text(
                         '照片',
@@ -98,12 +100,14 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                       ),
                     ],
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     '个人空间',
                     style: TextStyle(
                       fontSize: 12,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
+                    textAlign: TextAlign.center,
                   ),
                 ],
               ),
