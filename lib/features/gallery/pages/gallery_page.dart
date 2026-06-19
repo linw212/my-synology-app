@@ -52,7 +52,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           // 视图切换浮动栏（仅在照片Tab显示）
           if (_tabController.index == 0)
             Positioned(
-              bottom: 100,
+              bottom: 88,
               left: 0,
               right: 0,
               child: _buildViewToggleBar(context),
@@ -61,7 +61,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           // 上传悬浮按钮
           Positioned(
             right: 20,
-            bottom: 100,
+            bottom: 88,
             child: FloatingActionButton(
               onPressed: () {},
               backgroundColor: const Color(0xFF2563EB),
