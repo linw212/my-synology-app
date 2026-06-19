@@ -1,36 +1,96 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:injectable/injectable.dart';
 
-import '../models/auth_state.dart';
+import '../models/user.dart';
 import '../repositories/auth_repository.dart';
 
-part 'auth_bloc.freezed.dart';
-part 'auth_event.dart';
-part 'auth_state.dart';
+// Events
+abstract class AuthEvent {
+  const AuthEvent();
+}
 
-@injectable
+class AuthStarted extends AuthEvent {
+  const AuthStarted();
+}
+
+class AuthLoginRequested extends AuthEvent {
+  final String server;
+  final String username;
+  final String password;
+
+  const AuthLoginRequested({
+    required this.server,
+    required this.username,
+    required this.password,
+  });
+}
+
+class AuthOtpVerified extends AuthEvent {
+  final String sessionId;
+  final String otp;
+
+  const AuthOtpVerified({
+    required this.sessionId,
+    required this.otp,
+  });
+}
+
+class AuthLogoutRequested extends AuthEvent {
+  const AuthLogoutRequested();
+}
+
+// States
+abstract class AuthState {
+  const AuthState();
+}
+
+class AuthInitial extends AuthState {
+  const AuthInitial();
+}
+
+class AuthLoading extends AuthState {
+  const AuthLoading();
+}
+
+class Authenticated extends AuthState {
+  final User user;
+  const Authenticated({required this.user});
+}
+
+class Unauthenticated extends AuthState {
+  const Unauthenticated();
+}
+
+class AuthRequiresOtp extends AuthState {
+  final String sessionId;
+  const AuthRequiresOtp({required this.sessionId});
+}
+
+class AuthError extends AuthState {
+  final String message;
+  const AuthError({required this.message});
+}
+
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepository _authRepository;
 
-  AuthBloc(this._authRepository) : super(const AuthState.initial()) {
-    on<_Started>(_onStarted);
-    on<_LoginRequested>(_onLoginRequested);
-    on<_LogoutRequested>(_onLogoutRequested);
-    on<_OtpVerified>(_onOtpVerified);
+  AuthBloc(this._authRepository) : super(const AuthInitial()) {
+    on<AuthStarted>(_onStarted);
+    on<AuthLoginRequested>(_onLoginRequested);
+    on<AuthLogoutRequested>(_onLogoutRequested);
+    on<AuthOtpVerified>(_onOtpVerified);
   }
 
-  void _onStarted(_Started event, Emitter<AuthState> emit) async {
+  void _onStarted(AuthStarted event, Emitter<AuthState> emit) async {
     final isAuthenticated = await _authRepository.isAuthenticated();
     if (isAuthenticated) {
-      emit(AuthState.authenticated(user: _authRepository.currentUser!));
+      emit(Authenticated(user: _authRepository.currentUser!));
     } else {
-      emit(const AuthState.unauthenticated());
+      emit(const Unauthenticated());
     }
   }
 
-  void _onLoginRequested(_LoginRequested event, Emitter<AuthState> emit) async {
-    emit(const AuthState.loading());
+  void _onLoginRequested(AuthLoginRequested event, Emitter<AuthState> emit) async {
+    emit(const AuthLoading());
     try {
       final result = await _authRepository.login(
         server: event.server,
@@ -38,30 +98,30 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         password: event.password,
       );
       if (result.requiresOtp) {
-        emit(AuthState.requiresOtp(sessionId: result.sessionId));
+        emit(AuthRequiresOtp(sessionId: result.sessionId!));
       } else {
-        emit(AuthState.authenticated(user: result.user));
+        emit(Authenticated(user: result.user!));
       }
     } catch (e) {
-      emit(AuthState.error(message: e.toString()));
+      emit(AuthError(message: e.toString()));
     }
   }
 
-  void _onOtpVerified(_OtpVerified event, Emitter<AuthState> emit) async {
-    emit(const AuthState.loading());
+  void _onOtpVerified(AuthOtpVerified event, Emitter<AuthState> emit) async {
+    emit(const AuthLoading());
     try {
       final user = await _authRepository.verifyOtp(
         sessionId: event.sessionId,
         otp: event.otp,
       );
-      emit(AuthState.authenticated(user: user));
+      emit(Authenticated(user: user));
     } catch (e) {
-      emit(AuthState.error(message: e.toString()));
+      emit(AuthError(message: e.toString()));
     }
   }
 
-  void _onLogoutRequested(_LogoutRequested event, Emitter<AuthState> emit) async {
+  void _onLogoutRequested(AuthLogoutRequested event, Emitter<AuthState> emit) async {
     await _authRepository.logout();
-    emit(const AuthState.unauthenticated());
+    emit(const Unauthenticated());
   }
 }

@@ -1,33 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/di/injection.dart';
-import '../../core/auth/bloc/auth_bloc.dart';
 import '../../features/dashboard/pages/dashboard_page.dart';
 import '../../features/files/pages/files_page.dart';
 import '../../features/gallery/pages/gallery_page.dart';
 import '../../features/downloads/pages/downloads_page.dart';
 import '../../features/performance/pages/performance_page.dart';
 import '../../features/settings/pages/settings_page.dart';
+import '../../features/auth/pages/login_page.dart';
 import '../widgets/main_scaffold.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/',
-  redirect: (context, state) {
-    final authBloc = getIt<AuthBloc>();
-    final isAuthenticated = authBloc.state is _Authenticated;
-    final isLoginRoute = state.matchedLocation == '/login';
-
-    if (!isAuthenticated && !isLoginRoute) {
-      return '/login';
-    }
-
-    if (isAuthenticated && isLoginRoute) {
-      return '/';
-    }
-
-    return null;
-  },
   routes: [
     // 登录路由
     GoRoute(
@@ -50,12 +34,6 @@ final appRouter = GoRouter(
           pageBuilder: (context, state) => const NoTransitionPage(
             child: FilesPage(),
           ),
-          routes: [
-            GoRoute(
-              path: 'browse',
-              builder: (context, state) => const FilesBrowsePage(),
-            ),
-          ],
         ),
         GoRoute(
           path: '/gallery',

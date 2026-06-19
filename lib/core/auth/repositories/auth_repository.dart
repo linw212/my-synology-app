@@ -1,11 +1,9 @@
-import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api/synology_api.dart';
 import '../models/login_result.dart';
 import '../models/user.dart';
 
-@injectable
 class AuthRepository {
   final SynologyApi _api;
   final SharedPreferences _prefs;

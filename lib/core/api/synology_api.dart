@@ -1,7 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:injectable/injectable.dart';
 
-@injectable
 class SynologyApi {
   final Dio _dio;
 
@@ -84,24 +82,17 @@ class SynologyApi {
     required String sid,
     int offset = 0,
     int limit = 50,
-    String? additional,
   }) async {
-    final queryParams = {
-      'api': 'SYNO.FileStation.List',
-      'version': '2',
-      'method': 'list_share',
-      '_sid': sid,
-      'offset': offset.toString(),
-      'limit': limit.toString(),
-    };
-
-    if (additional != null) {
-      queryParams['additional'] = additional;
-    }
-
     final response = await _dio.get(
       '/entry.cgi',
-      queryParameters: queryParams,
+      queryParameters: {
+        'api': 'SYNO.FileStation.List',
+        'version': '2',
+        'method': 'list_share',
+        '_sid': sid,
+        'offset': offset.toString(),
+        'limit': limit.toString(),
+      },
     );
 
     if (response.data['success'] == true) {
@@ -118,7 +109,6 @@ class SynologyApi {
     int limit = 50,
     String? sortBy,
     String? sortDirection,
-    String? additional,
   }) async {
     final queryParams = {
       'api': 'SYNO.FileStation.List',
@@ -132,7 +122,6 @@ class SynologyApi {
 
     if (sortBy != null) queryParams['sort_by'] = sortBy;
     if (sortDirection != null) queryParams['sort_direction'] = sortDirection;
-    if (additional != null) queryParams['additional'] = additional;
 
     final response = await _dio.get(
       '/entry.cgi',
@@ -144,35 +133,6 @@ class SynologyApi {
     }
 
     throw Exception('获取文件列表失败');
-  }
-
-  Future<Map<String, dynamic>> searchFiles({
-    required String sid,
-    required String folderPath,
-    String? pattern,
-    String? extension,
-  }) async {
-    final queryParams = {
-      'api': 'SYNO.FileStation.Search',
-      'version': '2',
-      'method': 'start',
-      '_sid': sid,
-      'folder_path': folderPath,
-    };
-
-    if (pattern != null) queryParams['pattern'] = pattern;
-    if (extension != null) queryParams['extension'] = extension;
-
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: queryParams,
-    );
-
-    if (response.data['success'] == true) {
-      return response.data['data'];
-    }
-
-    throw Exception('搜索文件失败');
   }
 
   Future<void> createFolder({
@@ -197,32 +157,9 @@ class SynologyApi {
     }
   }
 
-  Future<void> rename({
-    required String sid,
-    required String path,
-    required String name,
-  }) async {
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: {
-        'api': 'SYNO.FileStation.Rename',
-        'version': '2',
-        'method': 'rename',
-        '_sid': sid,
-        'path': path,
-        'name': name,
-      },
-    );
-
-    if (response.data['success'] != true) {
-      throw Exception('重命名失败');
-    }
-  }
-
   Future<void> delete({
     required String sid,
     required String paths,
-    bool recursive = false,
   }) async {
     final response = await _dio.get(
       '/entry.cgi',
@@ -232,35 +169,12 @@ class SynologyApi {
         'method': 'start',
         '_sid': sid,
         'path': paths,
-        'recursive': recursive.toString(),
       },
     );
 
     if (response.data['success'] != true) {
       throw Exception('删除失败');
     }
-  }
-
-  Future<Map<String, dynamic>> createSharingLink({
-    required String sid,
-    required String path,
-  }) async {
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: {
-        'api': 'SYNO.FileStation.Sharing',
-        'version': '2',
-        'method': 'create',
-        '_sid': sid,
-        'path': path,
-      },
-    );
-
-    if (response.data['success'] == true) {
-      return response.data['data'];
-    }
-
-    throw Exception('创建共享链接失败');
   }
 
   String getThumbnailUrl({
@@ -286,22 +200,17 @@ class SynologyApi {
     required String sid,
     int offset = 0,
     int limit = -1,
-    String? additional,
   }) async {
-    final queryParams = {
-      'api': 'SYNO.DownloadStation.Task',
-      'version': '1',
-      'method': 'list',
-      '_sid': sid,
-      'offset': offset.toString(),
-      'limit': limit.toString(),
-    };
-
-    if (additional != null) queryParams['additional'] = additional;
-
     final response = await _dio.get(
       '/DownloadStation/task.cgi',
-      queryParameters: queryParams,
+      queryParameters: {
+        'api': 'SYNO.DownloadStation.Task',
+        'version': '1',
+        'method': 'list',
+        '_sid': sid,
+        'offset': offset.toString(),
+        'limit': limit.toString(),
+      },
     );
 
     if (response.data['success'] == true) {
@@ -336,93 +245,9 @@ class SynologyApi {
     }
   }
 
-  Future<void> deleteDownloadTask({
-    required String sid,
-    required String id,
-    bool forceComplete = false,
-  }) async {
-    final response = await _dio.get(
-      '/DownloadStation/task.cgi',
-      queryParameters: {
-        'api': 'SYNO.DownloadStation.Task',
-        'version': '1',
-        'method': 'delete',
-        '_sid': sid,
-        'id': id,
-        'force_complete': forceComplete.toString(),
-      },
-    );
-
-    if (response.data['success'] != true) {
-      throw Exception('删除下载任务失败');
-    }
-  }
-
-  Future<void> pauseDownloadTask({
-    required String sid,
-    required String id,
-  }) async {
-    final response = await _dio.get(
-      '/DownloadStation/task.cgi',
-      queryParameters: {
-        'api': 'SYNO.DownloadStation.Task',
-        'version': '1',
-        'method': 'pause',
-        '_sid': sid,
-        'id': id,
-      },
-    );
-
-    if (response.data['success'] != true) {
-      throw Exception('暂停下载任务失败');
-    }
-  }
-
-  Future<void> resumeDownloadTask({
-    required String sid,
-    required String id,
-  }) async {
-    final response = await _dio.get(
-      '/DownloadStation/task.cgi',
-      queryParameters: {
-        'api': 'SYNO.DownloadStation.Task',
-        'version': '1',
-        'method': 'resume',
-        '_sid': sid,
-        'id': id,
-      },
-    );
-
-    if (response.data['success'] != true) {
-      throw Exception('继续下载任务失败');
-    }
-  }
-
-  Future<Map<String, dynamic>> getDownloadStatistic({
-    required String sid,
-  }) async {
-    final response = await _dio.get(
-      '/DownloadStation/statistic.cgi',
-      queryParameters: {
-        'api': 'SYNO.DownloadStation.Statistic',
-        'version': '1',
-        'method': 'getinfo',
-        '_sid': sid,
-      },
-    );
-
-    if (response.data['success'] == true) {
-      return response.data['data'];
-    }
-
-    throw Exception('获取下载统计失败');
-  }
-
   // ===== 系统监控接口 =====
 
-  Future<Map<String, dynamic>> getSystemInfo({
-    required String sid,
-  }) async {
+  Future<Map<String, dynamic>> getSystemInfo({required String sid}) async {
     final response = await _dio.get(
       '/entry.cgi',
       queryParameters: {
@@ -440,9 +265,7 @@ class SynologyApi {
     throw Exception('获取系统信息失败');
   }
 
-  Future<Map<String, dynamic>> getSystemUtilization({
-    required String sid,
-  }) async {
+  Future<Map<String, dynamic>> getSystemUtilization({required String sid}) async {
     final response = await _dio.get(
       '/entry.cgi',
       queryParameters: {
@@ -458,25 +281,5 @@ class SynologyApi {
     }
 
     throw Exception('获取系统性能数据失败');
-  }
-
-  Future<Map<String, dynamic>> getStorageInfo({
-    required String sid,
-  }) async {
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: {
-        'api': 'SYNO.Storage.CGI.Storage',
-        'version': '1',
-        'method': 'load',
-        '_sid': sid,
-      },
-    );
-
-    if (response.data['success'] == true) {
-      return response.data['data'];
-    }
-
-    throw Exception('获取存储信息失败');
   }
 }

@@ -28,7 +28,7 @@ class _LoginPageState extends State<LoginPage> {
   void _handleLogin() {
     if (_formKey.currentState!.validate()) {
       context.read<AuthBloc>().add(
-            AuthEvent.loginRequested(
+            AuthLoginRequested(
               server: _serverController.text.trim(),
               username: _usernameController.text.trim(),
               password: _passwordController.text,
@@ -42,16 +42,11 @@ class _LoginPageState extends State<LoginPage> {
     return Scaffold(
       body: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
-          state.whenOrNull(
-            error: (message) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(message)),
-              );
-            },
-            requiresOtp: (sessionId) {
-              // 跳转到 OTP 页面
-            },
-          );
+          if (state is AuthError) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(state.message)),
+            );
+          }
         },
         child: SafeArea(
           child: Center(
@@ -153,7 +148,7 @@ class _LoginPageState extends State<LoginPage> {
                     // 登录按钮
                     BlocBuilder<AuthBloc, AuthState>(
                       builder: (context, state) {
-                        final isLoading = state is _Loading;
+                        final isLoading = state is AuthLoading;
                         return FilledButton(
                           onPressed: isLoading ? null : _handleLogin,
                           child: isLoading

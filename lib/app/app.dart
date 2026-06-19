@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/di/injection.dart';
 import '../core/auth/bloc/auth_bloc.dart';
@@ -14,10 +15,10 @@ class SynologyApp extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider<ThemeBloc>(
-          create: (context) => getIt<ThemeBloc>()..add(const ThemeEvent.started()),
+          create: (context) => getIt<ThemeBloc>()..add(const ThemeStarted()),
         ),
         BlocProvider<AuthBloc>(
-          create: (context) => getIt<AuthBloc>()..add(const AuthEvent.started()),
+          create: (context) => getIt<AuthBloc>()..add(const AuthStarted()),
         ),
       ],
       child: BlocBuilder<ThemeBloc, ThemeState>(

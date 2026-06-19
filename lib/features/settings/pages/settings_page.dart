@@ -246,7 +246,7 @@ class SettingsPage extends StatelessWidget {
               value: ThemeMode.system,
               groupValue: context.read<ThemeBloc>().state.themeMode,
               onChanged: (value) {
-                context.read<ThemeBloc>().add(ThemeEvent.themeChanged(value!));
+                context.read<ThemeBloc>().add(ThemeChanged(value!));
                 Navigator.pop(context);
               },
             ),
@@ -255,7 +255,7 @@ class SettingsPage extends StatelessWidget {
               value: ThemeMode.light,
               groupValue: context.read<ThemeBloc>().state.themeMode,
               onChanged: (value) {
-                context.read<ThemeBloc>().add(ThemeEvent.themeChanged(value!));
+                context.read<ThemeBloc>().add(ThemeChanged(value!));
                 Navigator.pop(context);
               },
             ),
@@ -264,7 +264,7 @@ class SettingsPage extends StatelessWidget {
               value: ThemeMode.dark,
               groupValue: context.read<ThemeBloc>().state.themeMode,
               onChanged: (value) {
-                context.read<ThemeBloc>().add(ThemeEvent.themeChanged(value!));
+                context.read<ThemeBloc>().add(ThemeChanged(value!));
                 Navigator.pop(context);
               },
             ),
@@ -305,7 +305,7 @@ class SettingsPage extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () {
-              context.read<AuthBloc>().add(const AuthEvent.logoutRequested());
+              context.read<AuthBloc>().add(const AuthLogoutRequested());
               Navigator.pop(context);
             },
             style: FilledButton.styleFrom(

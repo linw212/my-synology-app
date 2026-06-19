@@ -1,6 +1,5 @@
 import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
-import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
 @module
 abstract class DioModule {
@@ -18,15 +17,15 @@ abstract class DioModule {
       ),
     );
 
-    // 添加日志拦截器
+    // 添加日志拦截器（仅开发环境）
     dio.interceptors.add(
-      PrettyDioLogger(
-        requestHeader: true,
+      LogInterceptor(
+        request: true,
         requestBody: true,
         responseBody: true,
         responseHeader: false,
         error: true,
-        compact: true,
+        logPrint: (obj) => print('[DIO] $obj'),
       ),
     );
 

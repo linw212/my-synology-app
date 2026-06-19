@@ -33,7 +33,7 @@ class _DashboardPageState extends State<DashboardPage> {
       final authBloc = getIt<AuthBloc>();
       final state = authBloc.state;
       
-      if (state is _Authenticated) {
+      if (state is Authenticated) {
         // TODO: 获取 SID 并加载数据
         setState(() {
           _systemInfo = {'model': 'DS920+', 'version': '7.2'};
