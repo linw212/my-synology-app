@@ -25,7 +25,63 @@
 - 生成综合分析报告
 - 建立文档分类体系
 
+### 2026-06-19
+- **认证系统完整实现**
+  - 登录/登出功能
+  - OTP 双重验证
+  - 信任设备机制 (Device ID)
+  - 登录历史管理
+  - 切换账号功能
+- **创建认证系统设计文档**
+  - 包含流程图、时序图
+  - API 接口详细说明
+  - 已知问题与解决方案
+  - 测试用例
+
 ## 技术备忘
+### 认证系统关键经验
+
+#### 1. 群晖 API 字段名差异
+- **DSM 6**: 返回 `did` (Device ID)
+- **DSM 7**: 返回 `device_id`
+- **解决方案**: 兼容两种字段名
+```dart
+final deviceId = (data['device_id'] ?? data['did']) as String?;
+```
+
+#### 2. 信任设备登录机制
+- **正确方式**: 使用同一个 `login` 接口 + `device_id` 参数
+- **错误方式**: 使用单独的 `login_by_device` method
+- **参数**: `account`, `passwd`, `device_id`, `device_name`, `session`, `format`
+- **响应**: 成功返回 `sid`，失败返回 `403` (Device ID 失效)
+
+#### 3. BLoC 状态机陷阱
+- **问题**: `buildWhen` 条件错误导致蒙层卡住
+- **错误**: `buildWhen: (prev, next) => next is AuthLoading`
+- **正确**: `buildWhen: (prev, next) => prev is AuthLoading || next is AuthLoading`
+- **原因**: 离开 `AuthLoading` 状态时需要触发重建
+
+#### 4. Navigator 路由栈问题
+- **现象**: 点击历史账号后页面没反应，但 API 调用成功
+- **根因**: `LoginHistoryPage` 是通过 `Navigator.push` 推入的路由
+- **解决方案**: 在页面内部监听 Bloc 状态变化，成功后 `Navigator.pop()` 自己
+
+#### 5. CORS 代理 (Web 平台)
+- **端口**: `3001`
+- **启动**: `node proxy.js`
+- **用法**: 所有 API 请求通过 `http://localhost:3001/?url=<encoded_url>` 转发
+
+#### 6. OTP 验证参数
+- **必需参数**: `account`, `passwd`, `otp_code`, `session`, `format`
+- **信任设备**: `enable_device_token=yes`, `device_name=<name>`
+- **返回字段**: `sid`, `device_id` (可选)
+
+#### 7. 登录历史持久化
+- **存储**: SharedPreferences
+- **键名**: `login_history`
+- **格式**: JSON 字符串数组
+- **限制**: 最多 10 条记录
+
 ### 转换工具
 - 主要工具：pdftotext（系统自带）
 - 备选方案：markitdown（需网络安装）
@@ -47,8 +103,15 @@
 2. API 文档 → 技术实现
 3. 开发者指南 → 深入开发
 
+### 认证系统调试指南
+1. 检查 CORS 代理是否运行 (端口 3001)
+2. 查看浏览器控制台日志 `[CORS Proxy]`
+3. 验证 Device ID 是否正确保存
+4. 检查 BLoC 状态变化日志
+
 ## 注意事项
 - 版权声明：所有文档包含 Synology 版权
 - 版本差异：DSM 6.0 和 7.0 有差异
 - 语言差异：英文文档为主，中文指南为辅
 - 更新时间：注意文档的时效性
+- **重要**: Web 平台必须启动 CORS 代理
