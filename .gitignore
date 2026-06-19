@@ -299,7 +299,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# lib/  # Flutter 项目代码目录，不忽略
 lib64/
 parts/
 sdist/
