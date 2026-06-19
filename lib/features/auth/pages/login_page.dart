@@ -13,23 +13,26 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _serverController = TextEditingController();
+  final _portController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _otpController = TextEditingController();
   bool _obscurePassword = true;
   bool _showOtp = false;
+  bool _useHttps = false;
   bool _rememberServer = true;
+  String _serverType = 'ip'; // ip, domain, quickconnect
 
   @override
   void initState() {
     super.initState();
-    // 默认服务器地址
-    _serverController.text = 'http://';
+    _portController.text = '5000';
   }
 
   @override
   void dispose() {
     _serverController.dispose();
+    _portController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
     _otpController.dispose();
@@ -38,9 +41,22 @@ class _LoginPageState extends State<LoginPage> {
 
   void _handleLogin() {
     if (_formKey.currentState!.validate()) {
+      // 构建完整的服务器地址
+      String server;
+      if (_serverType == 'quickconnect') {
+        server = 'https://${_serverController.text.trim()}.quickconnect.to';
+      } else {
+        final protocol = _useHttps ? 'https' : 'http';
+        final port = _portController.text.trim();
+        server = '$protocol://${_serverController.text.trim()}';
+        if (port.isNotEmpty) {
+          server += ':$port';
+        }
+      }
+      
       context.read<AuthBloc>().add(
             AuthLoginRequested(
-              server: _serverController.text.trim(),
+              server: server,
               username: _usernameController.text.trim(),
               password: _passwordController.text,
             ),
@@ -196,8 +212,20 @@ class _LoginPageState extends State<LoginPage> {
             const SizedBox(height: 24),
             
             if (!_showOtp) ...[
+              // 服务器类型选择
+              _buildServerTypeSelector(context),
+              
+              const SizedBox(height: 16),
+              
               // 服务器地址
               _buildServerField(context),
+              
+              if (_serverType != 'quickconnect') ...[
+                const SizedBox(height: 12),
+                
+                // HTTP/HTTPS 开关和端口
+                _buildProtocolAndPort(context),
+              ],
               
               const SizedBox(height: 16),
               
@@ -245,29 +273,184 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  Widget _buildServerTypeSelector(BuildContext context) {
+    return Row(
+      children: [
+        _buildServerTypeChip(context, 'ip', 'IP 地址', Icons.language),
+        const SizedBox(width: 8),
+        _buildServerTypeChip(context, 'domain', '域名', Icons.link),
+        const SizedBox(width: 8),
+        _buildServerTypeChip(context, 'quickconnect', 'QuickConnect', Icons.cloud),
+      ],
+    );
+  }
+
+  Widget _buildServerTypeChip(BuildContext context, String type, String label, IconData icon) {
+    final isSelected = _serverType == type;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            _serverType = type;
+            if (type == 'quickconnect') {
+              _portController.clear();
+            } else {
+              _portController.text = '5000';
+            }
+          });
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? Theme.of(context).colorScheme.primary.withOpacity(0.1)
+                : Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected
+                  ? Theme.of(context).colorScheme.primary
+                  : Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: isSelected
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                  color: isSelected
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildServerField(BuildContext context) {
+    String hintText;
+    switch (_serverType) {
+      case 'ip':
+        hintText = '192.168.1.100';
+        break;
+      case 'domain':
+        hintText = 'nas.example.com';
+        break;
+      case 'quickconnect':
+        hintText = 'my-nas';
+        break;
+      default:
+        hintText = '192.168.1.100';
+    }
+
     return TextFormField(
       controller: _serverController,
       decoration: InputDecoration(
-        labelText: '服务器地址',
-        hintText: 'http://192.168.1.100:5000',
-        prefixIcon: const Icon(Icons.dns_outlined),
+        labelText: _serverType == 'quickconnect' ? 'QuickConnect ID' : '服务器地址',
+        hintText: hintText,
+        prefixIcon: Icon(
+          _serverType == 'quickconnect' ? Icons.cloud_outlined : Icons.dns_outlined,
+        ),
+        suffixText: _serverType == 'quickconnect' ? '.quickconnect.to' : null,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
         ),
         filled: true,
         fillColor: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
       ),
-      keyboardType: TextInputType.url,
+      keyboardType: _serverType == 'ip' ? TextInputType.url : TextInputType.text,
       validator: (value) {
         if (value == null || value.isEmpty) {
-          return '请输入服务器地址';
-        }
-        if (!value.startsWith('http://') && !value.startsWith('https://')) {
-          return '请输入有效的 URL（以 http:// 或 https:// 开头）';
+          return _serverType == 'quickconnect' 
+              ? '请输入 QuickConnect ID' 
+              : '请输入服务器地址';
         }
         return null;
       },
+    );
+  }
+
+  Widget _buildProtocolAndPort(BuildContext context) {
+    return Row(
+      children: [
+        // HTTP/HTTPS 开关
+        GestureDetector(
+          onTap: () {
+            setState(() {
+              _useHttps = !_useHttps;
+              _portController.text = _useHttps ? '5001' : '5000';
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: _useHttps
+                  ? Theme.of(context).colorScheme.primary.withOpacity(0.1)
+                  : Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _useHttps
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _useHttps ? Icons.lock : Icons.lock_open,
+                  size: 18,
+                  color: _useHttps
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _useHttps ? 'HTTPS' : 'HTTP',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: _useHttps
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        
+        const SizedBox(width: 12),
+        
+        // 端口输入
+        Expanded(
+          child: TextFormField(
+            controller: _portController,
+            decoration: InputDecoration(
+              labelText: '端口',
+              hintText: '5000',
+              prefixIcon: const Icon(Icons.numbers),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              filled: true,
+              fillColor: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
+            ),
+            keyboardType: TextInputType.number,
+          ),
+        ),
+      ],
     );
   }
 
