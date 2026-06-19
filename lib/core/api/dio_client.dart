@@ -1,10 +1,7 @@
 import 'package:dio/dio.dart';
-import 'package:injectable/injectable.dart';
 
-@module
-abstract class DioModule {
-  @singleton
-  Dio get dio {
+class DioClient {
+  static Dio createDio() {
     final dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 30),
@@ -42,7 +39,7 @@ abstract class DioModule {
     return dio;
   }
 
-  DioException _handleError(DioException error) {
+  static DioException _handleError(DioException error) {
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
@@ -69,7 +66,7 @@ abstract class DioModule {
     }
   }
 
-  DioException _handleBadResponse(DioException error) {
+  static DioException _handleBadResponse(DioException error) {
     final statusCode = error.response?.statusCode;
     String message;
 
