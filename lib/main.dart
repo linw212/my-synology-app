@@ -14,6 +14,7 @@ import 'features/files/pages/files_page.dart';
 import 'features/gallery/pages/gallery_page.dart';
 import 'features/downloads/pages/downloads_page.dart';
 import 'features/settings/pages/settings_page.dart';
+import 'features/auth/pages/login_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -55,7 +56,14 @@ class SynologyApp extends StatelessWidget {
             theme: themeState.lightTheme,
             darkTheme: themeState.darkTheme,
             themeMode: themeState.themeMode,
-            home: const MainShell(),
+            home: BlocBuilder<AuthBloc, AuthState>(
+              builder: (context, authState) {
+                if (authState is Authenticated) {
+                  return const MainShell();
+                }
+                return const LoginPage();
+              },
+            ),
             onGenerateRoute: AppRouter.generateRoute,
           );
         },
