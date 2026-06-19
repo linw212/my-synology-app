@@ -5,8 +5,7 @@ class DashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SingleChildScrollView(
+    return SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -28,7 +27,6 @@ class DashboardPage extends StatelessWidget {
             const SizedBox(height: 100), // 底部导航栏空间
           ],
         ),
-      ),
     );
   }
 

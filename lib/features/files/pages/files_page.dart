@@ -136,8 +136,7 @@ class _FilesPageState extends State<FilesPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Column(
+    return Column(
         children: [
           // 顶部导航栏
           _buildHeader(context),
@@ -153,13 +152,7 @@ class _FilesPageState extends State<FilesPage> {
             child: _isGridView ? _buildGridView() : _buildListView(),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {},
-        backgroundColor: const Color(0xFF2563EB),
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
-    );
+      );
   }
 
   Widget _buildHeader(BuildContext context) {

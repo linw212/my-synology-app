@@ -25,8 +25,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
+    return Stack(
         children: [
           Column(
             children: [
@@ -59,13 +58,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               child: _buildViewToggleBar(context),
             ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {},
-        backgroundColor: const Color(0xFF2563EB),
-        child: const Icon(Icons.add_photo_alternate, color: Colors.white),
-      ),
-    );
+      );
   }
 
   Widget _buildHeader(BuildContext context) {
