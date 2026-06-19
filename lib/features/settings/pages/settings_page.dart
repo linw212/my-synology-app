@@ -9,111 +9,164 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('我的'),
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 页面标题
+            _buildPageTitle(context),
+            
+            // 用户信息卡片
+            _buildUserCard(context),
+            
+            // 存储空间卡片
+            _buildStorageCard(context),
+            
+            // 系统设置菜单
+            _buildMenuSection(
+              context,
+              title: '系统设置',
+              items: [
+                _MenuItemData(Icons.storage, '存储管理', '管理存储空间和硬盘'),
+                _MenuItemData(Icons.wifi, '网络设置', '配置网络连接'),
+                _MenuItemData(Icons.security, '安全设置', '账户安全和权限'),
+                _MenuItemData(Icons.notifications, '通知设置', '推送通知配置'),
+              ],
+            ),
+            
+            // 应用设置菜单
+            _buildMenuSection(
+              context,
+              title: '应用设置',
+              items: [
+                _MenuItemData(Icons.palette, '主题', _getThemeText(context)),
+                _MenuItemData(Icons.language, '语言', '简体中文'),
+                _MenuItemData(Icons.info, '关于', '版本 1.0.0'),
+              ],
+            ),
+            
+            // 其他菜单
+            _buildMenuSection(
+              context,
+              title: '其他',
+              items: [
+                _MenuItemData(Icons.help, '帮助与反馈', '获取帮助和提交反馈'),
+                _MenuItemData(Icons.description, '用户协议', '查看用户协议'),
+                _MenuItemData(Icons.privacy_tip, '隐私政策', '查看隐私政策'),
+              ],
+            ),
+            
+            // 退出登录按钮
+            _buildLogoutButton(context),
+            
+            const SizedBox(height: 100), // 底部导航栏空间
+          ],
+        ),
       ),
-      body: ListView(
+    );
+  }
+
+  String _getThemeText(BuildContext context) {
+    final themeBloc = context.read<ThemeBloc>();
+    switch (themeBloc.state.themeMode) {
+      case ThemeMode.system:
+        return '跟随系统';
+      case ThemeMode.light:
+        return '浅色模式';
+      case ThemeMode.dark:
+        return '深色模式';
+    }
+  }
+
+  Widget _buildPageTitle(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 60, 20, 20),
+      child: const Text(
+        '我的',
+        style: TextStyle(
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUserCard(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
         children: [
-          // 用户信息卡片
-          Card(
-            margin: const EdgeInsets.all(16),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    child: Text(
-                      'L',
-                      style: TextStyle(
-                        fontSize: 24,
-                        color: Theme.of(context).colorScheme.onPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'admin',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'http://192.168.1.100:5000',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+          // 头像
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(32),
+            ),
+            child: const Center(
+              child: Text(
+                'L',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ),
+          const SizedBox(width: 16),
           
-          // 系统设置
-          _buildSection(
-            context,
-            title: '系统设置',
-            children: [
-              _buildSettingsTile(
-                context,
-                icon: Icons.storage,
-                title: '存储管理',
-              ),
-              _buildSettingsTile(
-                context,
-                icon: Icons.network_check,
-                title: '网络设置',
-              ),
-              _buildSettingsTile(
-                context,
-                icon: Icons.security,
-                title: '安全设置',
-              ),
-              _buildSettingsTile(
-                context,
-                icon: Icons.notifications,
-                title: '通知设置',
-              ),
-            ],
+          // 用户信息
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Linwan',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'admin@192.168.1.100',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
           
-          // 应用设置
-          _buildSection(
-            context,
-            title: '应用设置',
-            children: [
-              _buildThemeTile(context),
-              _buildSettingsTile(
-                context,
-                icon: Icons.language,
-                title: '语言',
-                subtitle: '简体中文',
+          // 编辑按钮
+          GestureDetector(
+            onTap: () {},
+            child: const Text(
+              '编辑 →',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF2563EB),
               ),
-              _buildSettingsTile(
-                context,
-                icon: Icons.info,
-                title: '关于',
-              ),
-            ],
-          ),
-          
-          // 退出登录
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: OutlinedButton(
-              onPressed: () {},
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red,
-                side: const BorderSide(color: Colors.red),
-              ),
-              child: const Text('退出登录'),
             ),
           ),
         ],
@@ -121,72 +174,251 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildSection(
+  Widget _buildStorageCard(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // 标题行
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                '存储空间',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(9999),
+                ),
+                child: const Text(
+                  '正常',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF2563EB),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          
+          // 容量信息
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              const Text(
+                '8.45 TB',
+                style: TextStyle(
+                  fontSize: 36,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '/ 13.96 TB',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          
+          // 进度条
+          ClipRRect(
+            borderRadius: BorderRadius.circular(9999),
+            child: LinearProgressIndicator(
+              value: 0.6,
+              minHeight: 8,
+              backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
+            ),
+          ),
+          const SizedBox(height: 16),
+          
+          // 详情
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '已使用 8.45 TB',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              Text(
+                '可用 5.51 TB',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMenuSection(
     BuildContext context, {
     required String title,
-    required List<Widget> children,
+    required List<_MenuItemData> items,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Text(
-            title,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 标题
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          
+          // 菜单项
+          ...items.map((item) => _buildMenuItem(context, item)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMenuItem(BuildContext context, _MenuItemData item) {
+    return InkWell(
+      onTap: () {
+        if (item.icon == Icons.palette) {
+          _showThemeDialog(context);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
             ),
           ),
         ),
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: children,
+        child: Row(
+          children: [
+            // 图标
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                item.icon,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            
+            // 内容
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.label,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (item.description != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.description!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            
+            // 箭头
+            Icon(
+              Icons.chevron_right,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButton(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      child: SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: ElevatedButton(
+          onPressed: () {},
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.surface,
+            foregroundColor: const Color(0xFFEF4444),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+          ),
+          child: const Text(
+            '退出登录',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsTile(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    String? subtitle,
-  }) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: subtitle != null ? Text(subtitle) : null,
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () {},
-    );
-  }
-
-  Widget _buildThemeTile(BuildContext context) {
-    return BlocBuilder<ThemeBloc, ThemeState>(
-      builder: (context, state) {
-        String themeText;
-        switch (state.themeMode) {
-          case ThemeMode.system:
-            themeText = '跟随系统';
-            break;
-          case ThemeMode.light:
-            themeText = '浅色模式';
-            break;
-          case ThemeMode.dark:
-            themeText = '深色模式';
-            break;
-        }
-
-        return ListTile(
-          leading: const Icon(Icons.palette),
-          title: const Text('主题'),
-          subtitle: Text(themeText),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showThemeDialog(context),
-        );
-      },
+      ),
     );
   }
 
@@ -230,4 +462,12 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MenuItemData {
+  final IconData icon;
+  final String label;
+  final String? description;
+
+  _MenuItemData(this.icon, this.label, [this.description]);
 }
