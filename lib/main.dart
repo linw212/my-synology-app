@@ -9,22 +9,21 @@ import 'core/api/synology_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
 import 'core/theme/bloc/theme_bloc.dart';
+import 'features/dashboard/pages/dashboard_page.dart';
+import 'features/files/pages/files_page.dart';
+import 'features/gallery/pages/gallery_page.dart';
+import 'features/downloads/pages/downloads_page.dart';
+import 'features/settings/pages/settings_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 初始化 SharedPreferences
   final prefs = await SharedPreferences.getInstance();
-
-  // 初始化依赖
   final dio = Dio();
   final api = SynologyApi(dio);
   final authRepo = AuthRepository(api, prefs);
 
-  runApp(SynologyApp(
-    prefs: prefs,
-    authRepo: authRepo,
-  ));
+  runApp(SynologyApp(prefs: prefs, authRepo: authRepo));
 }
 
 class SynologyApp extends StatelessWidget {
@@ -42,23 +41,88 @@ class SynologyApp extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider<ThemeBloc>(
-          create: (context) => ThemeBloc(prefs)..add(const ThemeStarted()),
+          create: (_) => ThemeBloc(prefs)..add(const ThemeStarted()),
         ),
         BlocProvider<AuthBloc>(
-          create: (context) => AuthBloc(authRepo)..add(const AuthStarted()),
+          create: (_) => AuthBloc(authRepo)..add(const AuthStarted()),
         ),
       ],
       child: BlocBuilder<ThemeBloc, ThemeState>(
         builder: (context, themeState) {
-          return MaterialApp.router(
+          return MaterialApp(
             title: 'My Synology NAS',
             debugShowCheckedModeBanner: false,
             theme: themeState.lightTheme,
             darkTheme: themeState.darkTheme,
             themeMode: themeState.themeMode,
-            routerConfig: appRouter,
+            home: const MainShell(),
+            onGenerateRoute: AppRouter.generateRoute,
           );
         },
+      ),
+    );
+  }
+}
+
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _currentIndex = 0;
+
+  final List<Widget> _pages = const [
+    DashboardPage(),
+    FilesPage(),
+    GalleryPage(),
+    DownloadsPage(),
+    SettingsPage(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _currentIndex,
+        children: _pages,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentIndex,
+        onDestinationSelected: (index) {
+          setState(() {
+            _currentIndex = index;
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: '首页',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.folder_outlined),
+            selectedIcon: Icon(Icons.folder),
+            label: '文件',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.photo_library_outlined),
+            selectedIcon: Icon(Icons.photo_library),
+            label: '图库',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.download_outlined),
+            selectedIcon: Icon(Icons.download),
+            label: '下载',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outlined),
+            selectedIcon: Icon(Icons.person),
+            label: '我的',
+          ),
+        ],
       ),
     );
   }
