@@ -41,10 +41,10 @@ class SynoColors {
   static const Color gray900 = Color(0xFF0F172A);
 
   // ===== 浅色模式色彩 =====
-  static const Color lightBackground = Color(0xFFFFFFFF);
-  static const Color lightBackgroundSecondary = Color(0xFFF8FAFC);
-  static const Color lightBackgroundTertiary = Color(0xFFF1F5F9);
-  static const Color lightCard = Color(0xFFFFFFFF);
+  static const Color lightBackground = Color(0xFFF8FAFC);  // 浅灰背景
+  static const Color lightBackgroundSecondary = Color(0xFFF1F5F9);
+  static const Color lightBackgroundTertiary = Color(0xFFE2E8F0);
+  static const Color lightCard = Color(0xFFFFFFFF);  // 白色卡片
   static const Color lightCardHover = Color(0xFFF8FAFC);
 
   static const Color lightTextPrimary = Color(0xFF0F172A);

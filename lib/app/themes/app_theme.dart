@@ -78,7 +78,8 @@ class SynoTheme {
       ),
       cardTheme: CardThemeData(
         color: SynoColors.lightCard,
-        elevation: 0,
+        elevation: 2,
+        shadowColor: Colors.black.withOpacity(0.08),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
@@ -174,7 +175,8 @@ class SynoTheme {
       ),
       cardTheme: CardThemeData(
         color: SynoColors.darkCard,
-        elevation: 0,
+        elevation: 4,
+        shadowColor: Colors.black.withOpacity(0.3),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
