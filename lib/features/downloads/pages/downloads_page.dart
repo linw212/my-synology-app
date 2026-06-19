@@ -256,12 +256,14 @@ class DownloadsPage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
         color: isActive
-            ? color.withOpacity(0.1)
+            ? color.withOpacity(0.08)
             : Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isActive ? color : Theme.of(context).colorScheme.outlineVariant,
-          width: isActive ? 2 : 1,
+          color: isActive 
+              ? color.withOpacity(0.3)
+              : Theme.of(context).colorScheme.outlineVariant,
+          width: 1,
         ),
       ),
       child: Column(
