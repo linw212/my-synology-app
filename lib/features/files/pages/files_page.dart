@@ -388,67 +388,81 @@ class _FilesPageState extends State<FilesPage> {
         final file = _files[index];
         final isDir = file['isdir'] as bool;
         
-        return Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: Theme.of(context).colorScheme.outlineVariant.withAlpha(128),
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {},
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant.withAlpha(128),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  // 文件图标
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: isDir
+                          ? const Color(0xFFEFF6FF)
+                          : _getFileIconColor(file['name']).withAlpha(26),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      isDir ? Icons.folder : _getFileIcon(file['name']),
+                      color: isDir ? const Color(0xFF3B82F6) : _getFileIconColor(file['name']),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  
+                  // 文件信息
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          file['name'],
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          isDir
+                              ? '${file['count']} 个项目'
+                              : _formatSize(file['size']),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  
+                  // 更多按钮
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.more_vert,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      size: 20,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          child: Row(
-            children: [
-              // 文件图标
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: isDir
-                      ? const Color(0xFFFEF3C7)
-                      : _getFileIconColor(file['name']).withAlpha(26),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  isDir ? Icons.folder : _getFileIcon(file['name']),
-                  color: isDir ? const Color(0xFFF59E0B) : _getFileIconColor(file['name']),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 14),
-              
-              // 文件信息
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      file['name'],
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isDir
-                          ? '${file['count']} 个项目'
-                          : _formatSize(file['size']),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              
-              // 更多按钮
-              Icon(
-                Icons.more_vert,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ],
           ),
         );
       },
