@@ -256,12 +256,12 @@ class DownloadsPage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
         color: isActive
-            ? color.withOpacity(0.08)
+            ? const Color(0xFF2563EB).withOpacity(0.08)
             : Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isActive 
-              ? color.withOpacity(0.3)
+              ? const Color(0xFF2563EB)
               : Theme.of(context).colorScheme.outlineVariant,
           width: 1,
         ),
@@ -281,7 +281,7 @@ class DownloadsPage extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 12,
-              color: isActive ? color : Theme.of(context).colorScheme.onSurfaceVariant,
+              color: isActive ? const Color(0xFF2563EB) : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
         ],
