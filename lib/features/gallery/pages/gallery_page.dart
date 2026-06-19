@@ -52,7 +52,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           // 视图切换浮动栏（仅在照片Tab显示）
           if (_tabController.index == 0)
             Positioned(
-              bottom: 85,
+              bottom: 100,
               left: 0,
               right: 0,
               child: _buildViewToggleBar(context),
