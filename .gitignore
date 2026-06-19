@@ -296,7 +296,7 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-downloads/
+# downloads/  # Flutter 项目下载页面目录，不忽略
 eggs/
 .eggs/
 # lib/  # Flutter 项目代码目录，不忽略
