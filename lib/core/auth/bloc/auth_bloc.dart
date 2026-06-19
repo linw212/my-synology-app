@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../api/synology_api.dart';
+import '../models/login_history.dart';
 import '../models/user.dart';
 import '../repositories/auth_repository.dart';
 
@@ -15,6 +17,7 @@ class AuthStarted extends AuthEvent {
 
 class AuthLoginRequested extends AuthEvent {
   final String server;
+  final String? displayServer; // 用户原始输入（用于展示）
   final String username;
   final String password;
 
@@ -22,16 +25,25 @@ class AuthLoginRequested extends AuthEvent {
     required this.server,
     required this.username,
     required this.password,
+    this.displayServer,
   });
+}
+
+/// 用已保存的 device_token 直接登录（跳过 OTP）
+class AuthLoginByDeviceRequested extends AuthEvent {
+  final LoginHistory history;
+  const AuthLoginByDeviceRequested(this.history);
 }
 
 class AuthOtpVerified extends AuthEvent {
   final String token;
   final String otp;
+  final bool trustDevice;
 
   const AuthOtpVerified({
     required this.token,
     required this.otp,
+    this.trustDevice = true,
   });
 }
 
@@ -78,6 +90,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this._authRepository) : super(const AuthInitial()) {
     on<AuthStarted>(_onStarted);
     on<AuthLoginRequested>(_onLoginRequested);
+    on<AuthLoginByDeviceRequested>(_onLoginByDeviceRequested);
     on<AuthLogoutRequested>(_onLogoutRequested);
     on<AuthOtpVerified>(_onOtpVerified);
   }
@@ -91,6 +104,32 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     }
   }
 
+  /// 用 device_token 登录：先尝试，失败 fallback 到账号密码
+  Future<void> _onLoginByDeviceRequested(
+    AuthLoginByDeviceRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(const AuthLoading());
+    try {
+      final result = await _authRepository.loginByDevice(event.history);
+      emit(Authenticated(user: result.user!));
+    } on OtpRequiredException catch (e) {
+      // device_id 失效或被撤销 → 群晖返回 403 要求重新 OTP
+      // 直接切到 OTP 输入页（用户体验上跟首次登录走 OTP 一样）
+      print('[AuthBloc] device_id 失效，需要重新 OTP');
+      emit(AuthRequiresOtp(
+        token: e.token,
+        otpTypes: e.otpTypes,
+      ));
+    } catch (e) {
+      // 其他错误（网络等）
+      print('[AuthBloc] device_token 登录失败: $e');
+      emit(AuthError(
+        message: '登录失败：${e.toString()}',
+      ));
+    }
+  }
+
   void _onLoginRequested(AuthLoginRequested event, Emitter<AuthState> emit) async {
     emit(const AuthLoading());
     try {
@@ -98,7 +137,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         server: event.server,
         username: event.username,
         password: event.password,
+        displayServer: event.displayServer,
       );
+
       if (result.requiresOtp) {
         emit(AuthRequiresOtp(
           token: result.token!,
@@ -108,7 +149,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(Authenticated(user: result.user!));
       }
     } on DioException catch (e) {
-      // 网络错误
       final message = e.error?.toString() ?? '网络错误，请稍后重试';
       emit(AuthError(message: message));
     } catch (e) {
@@ -122,6 +162,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final user = await _authRepository.verifyOtp(
         token: event.token,
         otp: event.otp,
+        trustDevice: event.trustDevice,
       );
       emit(Authenticated(user: user));
     } catch (e) {

@@ -86,12 +86,17 @@ const server = http.createServer((req, res) => {
   });
 
   proxyReq.on('error', (error) => {
-    console.error(`[Proxy Error] ${error.message}`);
+    console.error(`[Proxy Error] ${error.message} (code: ${error.code})`);
     res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: error.message }));
+    res.end(JSON.stringify({ error: error.message, code: error.code }));
   });
 
-  req.pipe(proxyReq);
+  // 对于 GET 和 HEAD 请求，不需要 pipe 请求体
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    proxyReq.end();
+  } else {
+    req.pipe(proxyReq);
+  }
 });
 
 server.listen(PORT, () => {

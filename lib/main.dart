@@ -58,13 +58,17 @@ class SynologyApp extends StatelessWidget {
             themeMode: themeState.themeMode,
             home: BlocBuilder<AuthBloc, AuthState>(
               builder: (context, authState) {
-                // 初始状态显示加载中，避免显示登录页
-                if (authState is AuthInitial || authState is AuthLoading) {
+                // 仅在初始状态时显示加载中（避免闪烁登录页）
+                // 登录加载中、OTP 状态、错误状态都交给 LoginPage 内部处理
+                if (authState is AuthInitial) {
                   return const _LoadingScreen();
                 }
+                // 已登录显示主页
                 if (authState is Authenticated) {
                   return const MainShell();
                 }
+                // 其余状态（未登录、加载中、OTP、错误）都显示 LoginPage
+                // LoginPage 内部的 BlocListener 会处理状态变化
                 return const LoginPage();
               },
             ),

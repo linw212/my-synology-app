@@ -1,6 +1,17 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+/// 当群晖要求 OTP 验证时抛出这个异常
+/// 携带 token 和 otpTypes，让上层切到 OTP 输入页
+class OtpRequiredException implements Exception {
+  final String token;
+  final List<dynamic> otpTypes;
+  OtpRequiredException({required this.token, required this.otpTypes});
+
+  @override
+  String toString() => 'OtpRequiredException(types: $otpTypes)';
+}
+
 class SynologyApi {
   final Dio _dio;
   static const String _proxyUrl = 'http://localhost:3001';
@@ -8,6 +19,7 @@ class SynologyApi {
   // 保存最近一次登录的账号密码，用于 OTP 验证
   String? _username;
   String? _password;
+  String? _lastServer; // device_token 失效时重试要用
 
   SynologyApi(this._dio);
 
@@ -22,9 +34,13 @@ class SynologyApi {
     // 保存账号密码，用于 OTP 验证
     _username = username;
     _password = password;
+    _lastServer = server;
+
+    // 规范化 server URL：补全协议
+    final normalizedServer = _normalizeServer(server);
 
     // 构建完整的 API URL
-    final baseUrl = '$server/webapi';
+    final baseUrl = '$normalizedServer/webapi';
     
     // 手动构建查询参数，避免自动编码
     final queryParams = {
@@ -64,10 +80,13 @@ class SynologyApi {
 
     // 检查是否需要 OTP 验证
     final errorCode = response.data['error']?['code'];
+    print('[Login Response] errorCode: $errorCode, data: ${response.data}');
+    
     if (errorCode == 403) {
       final errors = response.data['error']?['errors'];
       if (errors != null && errors['types'] != null) {
         // 需要 OTP 验证
+        print('[Login OTP Required] token: ${errors['token']}');
         return {
           'requiresOtp': true,
           'token': errors['token'],
@@ -78,6 +97,52 @@ class SynologyApi {
 
     // 解析群晖 API 错误码
     throw Exception(_getLoginErrorMessage(errorCode));
+  }
+
+  /// 规范化 server URL：补全协议、添加默认端口
+  /// 输入可能的形式：
+  ///   - "linw5214.synology.me"        → "https://linw5214.synology.me:5001"
+  ///   - "192.168.1.100"               → "https://192.168.1.100:5001"
+  ///   - "192.168.1.100:5000"          → "https://192.168.1.100:5000"
+  ///   - "https://xxx.com"              → "https://xxx.com:5001"
+  ///   - "http://192.168.1.100"         → "http://192.168.1.100:5000"
+  static String _normalizeServer(String server) {
+    var s = server.trim();
+    if (s.isEmpty) return s;
+
+    // 补全协议头
+    if (!s.startsWith('http://') && !s.startsWith('https://')) {
+      s = 'https://$s';
+    }
+
+    final uri = Uri.parse(s);
+
+    // QuickConnect 域名（synology.me）必须加端口 5001
+    // 虽然 QuickConnect relay 会处理默认 443，但 DSM 7+ 已经要求显式带端口
+    // 历史账号里保存的 server 没有端口，规范化时需要补上
+    final isQuickConnect = uri.host.contains('synology.me');
+
+    // 如果没端口，根据协议加默认端口
+    if (!uri.hasPort) {
+      final defaultPort = uri.scheme == 'https' ? '5001' : '5000';
+      return '${uri.scheme}://${uri.host}:$defaultPort';
+    }
+
+    return s;
+  }
+
+  /// 公开给外部使用：补全协议头（不强制加端口）
+  /// 用于"用户原始输入 → 展示用 URL"，保留用户输入的简洁形式
+  /// 如 "linw5214" → "https://linw5214.synology.me"（QuickConnect 域名展开）
+  /// 如 "192.168.1.12" → "https://192.168.1.12"
+  /// 如 "192.168.1.12:8080" → "https://192.168.1.12:8080"
+  static String normalizeForDisplay(String server) {
+    var s = server.trim();
+    if (s.isEmpty) return s;
+    if (!s.startsWith('http://') && !s.startsWith('https://')) {
+      s = 'https://$s';
+    }
+    return s;
   }
 
   /// 群晖登录错误码映射
@@ -138,13 +203,18 @@ class SynologyApi {
     required String token,
     required String otp,
     required String session,
+    required String deviceName,
+    bool enableDeviceToken = true,
   }) async {
+    _lastServer = server;
+    final normalizedServer = _normalizeServer(server);
     // 构建完整的 API URL
-    final baseUrl = '$server/webapi';
+    final baseUrl = '$normalizedServer/webapi';
     // 群晖 OTP 验证 API：
     // 第二次请求需要带上：account + passwd + otp_code + session + format
     // 同时需要 X-SYNO-TOKEN 头
-    final queryParams = {
+    // enable_device_token=yes 让群晖记住这个设备，下次免 OTP
+    final queryParams = <String, String>{
       'api': 'SYNO.API.Auth',
       'version': '3',
       'method': 'login',
@@ -153,6 +223,10 @@ class SynologyApi {
       'otp_code': otp,
       'session': session,
       'format': 'sid',
+      if (enableDeviceToken) ...{
+        'enable_device_token': 'yes',
+        'device_name': deviceName,
+      },
     };
 
     Response response;
@@ -202,14 +276,90 @@ class SynologyApi {
     print('[CORS Proxy OTP Response] ${response.data}');
 
     if (response.data['success'] == true) {
+      final data = response.data['data'] ?? {};
+      // 群晖 DSM 7 响应字段是 device_id；老版本 (DSM 6) 是 did
+      // 两个都读，兼容所有版本
+      final deviceId = (data['device_id'] ?? data['did']) as String?;
       return {
-        'sid': response.data['data']['sid'],
+        'sid': data['sid'],
+        // 群晖"信任设备"机制：返回 device_id（DSM 7+）或 did（DSM 6）
+        // 下次可以在同一个 login 接口里加 device_id 参数跳过 OTP
+        'did': deviceId, // 内部统一叫 did，外部不用关心 DSM 版本
+        'device_token': deviceId, // 别名，跟 deviceId 同一个值
+        'device_name': deviceName,
       };
     }
 
     // 解析错误码
     final errorCode = response.data['error']?['code'];
     throw Exception(_getOtpErrorMessage(errorCode));
+  }
+
+  /// 使用已保存的 device_token 登录（跳过 OTP 验证）
+  /// 群晖官方推荐：在同一个 login 接口里加 device_id 参数，
+  /// 如果该 device_id 还有效就直接返回 sid；如果失效了会返回 403/406 要求重新 OTP。
+  /// 这种方案比单独的 login_by_device 方法兼容性更好（所有 DSM 6+ 都支持）
+  Future<Map<String, dynamic>> loginByDevice({
+    required String server,
+    required String account,
+    required String password,
+    required String deviceId,
+    required String deviceToken,
+    required String session,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    // 关键：device_id 字段同时承担 "login by device" 作用
+    // 群晖 API: 在 login 接口加 device_id，设备有效就直接 sid，否则报 OTP 错误
+    // 同时把 enable_syno_token 也加上，免得版本差异问题
+    final queryParams = {
+      'api': 'SYNO.API.Auth',
+      'version': '6', // 6+ 都支持 enable_device_token + device_id
+      'method': 'login',
+      'account': account,
+      'passwd': password,
+      'device_id': deviceId,
+      'device_name': deviceToken.isNotEmpty ? deviceToken : 'MySynologyApp',
+      'session': session,
+      'format': 'sid',
+      'enable_syno_token': 'yes',
+    };
+
+    Response response;
+
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/auth.cgi?$queryString';
+      print('[CORS Proxy loginByDevice] $fullUrl');
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/auth.cgi', queryParameters: queryParams);
+    }
+
+    print('[CORS Proxy loginByDevice Response] ${response.data}');
+
+    if (response.data['success'] == true) {
+      return {
+        'sid': response.data['data']['sid'],
+      };
+    }
+
+    // device_id 失效 → 群晖会返回 403 要求重新 OTP
+    // 关键：把 403 的 token 和 types 也带回去，让上层直接进入 OTP 输入页
+    final errorCode = response.data['error']?['code'];
+    final errors = response.data['error']?['errors'];
+    if ((errorCode == 403 || errorCode == 406) && errors != null) {
+      // 抛出"需要 OTP"信号，让 AuthBloc 切到 AuthRequiresOtp 状态
+      throw OtpRequiredException(
+        token: errors['token'] ?? '',
+        otpTypes: (errors['types'] as List?)?.cast<dynamic>() ?? const [],
+      );
+    }
+    // 其他错误码
+    throw Exception('DEVICE_TOKEN_INVALID: $errorCode');
   }
 
   /// OTP 错误码映射

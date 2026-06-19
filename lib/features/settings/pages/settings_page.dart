@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/auth/bloc/auth_bloc.dart';
 import '../../../core/theme/bloc/theme_bloc.dart';
+import '../../auth/pages/login_history_page.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -26,10 +28,10 @@ class SettingsPage extends StatelessWidget {
               context,
               title: '系统设置',
               items: [
-                _MenuItemData(Icons.storage, '存储管理', '管理存储空间和硬盘'),
-                _MenuItemData(Icons.wifi, '网络设置', '配置网络连接'),
-                _MenuItemData(Icons.security, '安全设置', '账户安全和权限'),
-                _MenuItemData(Icons.notifications, '通知设置', '推送通知配置'),
+                _MenuItemData(Icons.storage, '存储管理', description: '管理存储空间和硬盘'),
+                _MenuItemData(Icons.wifi, '网络设置', description: '配置网络连接'),
+                _MenuItemData(Icons.security, '安全设置', description: '账户安全和权限'),
+                _MenuItemData(Icons.notifications, '通知设置', description: '推送通知配置'),
               ],
             ),
             
@@ -38,29 +40,49 @@ class SettingsPage extends StatelessWidget {
               context,
               title: '应用设置',
               items: [
-                _MenuItemData(Icons.palette, '主题', _getThemeText(context)),
-                _MenuItemData(Icons.language, '语言', '简体中文'),
-                _MenuItemData(Icons.info, '关于', '版本 1.0.0'),
+                _MenuItemData(Icons.palette, '主题', description: _getThemeText(context)),
+                _MenuItemData(Icons.language, '语言', description: '简体中文'),
+                _MenuItemData(Icons.info, '关于', description: '版本 1.0.0'),
               ],
             ),
             
-            // 其他菜单
+            // 账号管理菜单
             _buildMenuSection(
               context,
-              title: '其他',
+              title: '账号',
               items: [
-                _MenuItemData(Icons.help, '帮助与反馈', '获取帮助和提交反馈'),
-                _MenuItemData(Icons.description, '用户协议', '查看用户协议'),
-                _MenuItemData(Icons.privacy_tip, '隐私政策', '查看隐私政策'),
+                _MenuItemData(
+                  Icons.swap_horiz,
+                  '切换账号',
+                  description: '选择其他已保存的账号登录',
+                  onTap: _showSwitchAccount,
+                ),
+                _MenuItemData(
+                  Icons.logout,
+                  '退出登录',
+                  description: '退出当前账号',
+                  isDestructive: true,
+                  onTap: _showLogoutDialog,
+                ),
               ],
             ),
-            
-            // 退出登录按钮
-            _buildLogoutButton(context),
-            
+
             const SizedBox(height: 100), // 底部导航栏空间
           ],
         ),
+    );
+  }
+
+  /// 切换账号：进入历史账号页面，点击其他账号即可登录
+  void _showSwitchAccount(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BlocProvider.value(
+          value: context.read<AuthBloc>(),
+          child: const LoginHistoryPage(),
+        ),
+      ),
     );
   }
 
@@ -90,85 +112,100 @@ class SettingsPage extends StatelessWidget {
   }
 
   Widget _buildUserCard(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // 头像
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+    return BlocBuilder<AuthBloc, AuthState>(
+      builder: (context, authState) {
+        String username = '用户';
+        String server = '';
+        String avatarLetter = 'U';
+        
+        if (authState is Authenticated) {
+          username = authState.user.username;
+          server = authState.user.server;
+          avatarLetter = username.isNotEmpty ? username[0].toUpperCase() : 'U';
+        }
+        
+        return Container(
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
               ),
-              borderRadius: BorderRadius.circular(32),
-            ),
-            child: const Center(
-              child: Text(
-                'L',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
+            ],
+          ),
+          child: Row(
+            children: [
+              // 头像
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(32),
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          
-          // 用户信息
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Linwan',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
+                child: Center(
+                  child: Text(
+                    avatarLetter,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'admin@192.168.1.100',
+              ),
+              const SizedBox(width: 16),
+              
+              // 用户信息
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      username,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      server,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              
+              // 编辑按钮
+              GestureDetector(
+                onTap: () {},
+                child: const Text(
+                  '编辑 →',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF2563EB),
                   ),
                 ),
-              ],
-            ),
-          ),
-          
-          // 编辑按钮
-          GestureDetector(
-            onTap: () {},
-            child: const Text(
-              '编辑 →',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF2563EB),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -323,7 +360,7 @@ class SettingsPage extends StatelessWidget {
 
   Widget _buildMenuItem(BuildContext context, _MenuItemData item) {
     return InkWell(
-      onTap: () {
+      onTap: item.onTap != null ? () => item.onTap!(context) : () {
         if (item.icon == Icons.palette) {
           _showThemeDialog(context);
         }
@@ -344,17 +381,21 @@ class SettingsPage extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
+                color: item.isDestructive
+                    ? const Color(0xFFFEE2E2)
+                    : Theme.of(context).colorScheme.primaryContainer,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
                 item.icon,
                 size: 18,
-                color: Theme.of(context).colorScheme.primary,
+                color: item.isDestructive
+                    ? const Color(0xFFEF4444)
+                    : Theme.of(context).colorScheme.primary,
               ),
             ),
             const SizedBox(width: 12),
-            
+
             // 内容
             Expanded(
               child: Column(
@@ -362,9 +403,12 @@ class SettingsPage extends StatelessWidget {
                 children: [
                   Text(
                     item.label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w500,
+                      color: item.isDestructive
+                          ? const Color(0xFFEF4444)
+                          : null,
                     ),
                   ),
                   if (item.description != null) ...[
@@ -380,7 +424,7 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
-            
+
             // 箭头
             Icon(
               Icons.chevron_right,
@@ -399,7 +443,7 @@ class SettingsPage extends StatelessWidget {
         width: double.infinity,
         height: 48,
         child: ElevatedButton(
-          onPressed: () {},
+          onPressed: () => _showLogoutDialog(context),
           style: ElevatedButton.styleFrom(
             backgroundColor: Theme.of(context).colorScheme.surface,
             foregroundColor: const Color(0xFFEF4444),
@@ -416,6 +460,32 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  void _showLogoutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('退出登录'),
+        content: const Text('确定要退出登录吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              context.read<AuthBloc>().add(const AuthLogoutRequested());
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFEF4444),
+            ),
+            child: const Text('退出'),
+          ),
+        ],
       ),
     );
   }
@@ -466,6 +536,14 @@ class _MenuItemData {
   final IconData icon;
   final String label;
   final String? description;
+  final bool isDestructive;
+  final void Function(BuildContext)? onTap;
 
-  _MenuItemData(this.icon, this.label, [this.description]);
+  _MenuItemData(
+    this.icon,
+    this.label, {
+    this.description,
+    this.isDestructive = false,
+    this.onTap,
+  });
 }
