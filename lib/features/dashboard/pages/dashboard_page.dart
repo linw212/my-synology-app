@@ -123,7 +123,7 @@ class DashboardPage extends StatelessWidget {
         crossAxisCount: 2,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        childAspectRatio: 2.2,
+        childAspectRatio: 1.8,  // 增大卡片高度，避免溢出
         children: [
           _buildStatusCard(
             context,
@@ -176,7 +176,7 @@ class DashboardPage extends StatelessWidget {
     required Color bgColor,
   }) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
@@ -213,21 +213,21 @@ class DashboardPage extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
                 Text(
                   value,
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
                   detail,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 9,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),

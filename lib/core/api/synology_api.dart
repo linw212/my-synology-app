@@ -282,11 +282,11 @@ class SynologyApi {
       final deviceId = (data['device_id'] ?? data['did']) as String?;
       return {
         'sid': data['sid'],
-        // 群晖"信任设备"机制：返回 device_id（DSM 7+）或 did（DSM 6）
-        // 下次可以在同一个 login 接口里加 device_id 参数跳过 OTP
-        'did': deviceId, // 内部统一叫 did，外部不用关心 DSM 版本
-        'device_token': deviceId, // 别名，跟 deviceId 同一个值
-        'device_name': deviceName,
+        // 群晖"信任设备"机制：用同一个 did 作为登录时的 device_id 参数
+        // 群晖内部只用一个 device_id 字段同时承担"标识"和"令牌"两种作用
+        'did': deviceId,
+        'device_token': deviceId, // 内部统一字段
+        'device_name': deviceName, // 人类可读设备名
       };
     }
 
@@ -311,7 +311,7 @@ class SynologyApi {
     final baseUrl = '$normalizedServer/webapi';
     // 关键：device_id 字段同时承担 "login by device" 作用
     // 群晖 API: 在 login 接口加 device_id，设备有效就直接 sid，否则报 OTP 错误
-    // 同时把 enable_syno_token 也加上，免得版本差异问题
+    // device_name 必须是人类可读字符串，不能跟 device_id 一样
     final queryParams = {
       'api': 'SYNO.API.Auth',
       'version': '6', // 6+ 都支持 enable_device_token + device_id
@@ -319,10 +319,11 @@ class SynologyApi {
       'account': account,
       'passwd': password,
       'device_id': deviceId,
-      'device_name': deviceToken.isNotEmpty ? deviceToken : 'MySynologyApp',
+      'device_name': 'MySynologyApp', // 人类可读的设备名
       'session': session,
       'format': 'sid',
       'enable_syno_token': 'yes',
+      'enable_device_token': 'yes', // 告诉群晖"我要用 device_id 登录"
     };
 
     Response response;

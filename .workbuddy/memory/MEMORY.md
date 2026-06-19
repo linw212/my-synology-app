@@ -38,6 +38,16 @@
   - 已知问题与解决方案
   - 测试用例
 
+### 2026-06-20
+- **修复 400 错误**（点击历史账号登录失败）
+  - 根因：`device_name` 误传成 `deviceId`（都是 did 字符串）
+  - 修复：写死 `device_name='MySynologyApp'`
+  - 加 `enable_device_token=yes` 参数
+- **密码加密存储兼容性问题**
+  - 旧版本 SharedPreferences 里的密码是 base64 编码（无前缀）
+  - 新版解密逻辑会误判为明文
+  - 修复：加 `ENC:` 前缀标识新版加密；旧数据启发式判断（仅 base64 字符 + 可解码成可打印字符）尝试 base64Url decode
+
 ## 技术备忘
 ### 认证系统关键经验
 
@@ -81,6 +91,28 @@ final deviceId = (data['device_id'] ?? data['did']) as String?;
 - **键名**: `login_history`
 - **格式**: JSON 字符串数组
 - **限制**: 最多 10 条记录
+
+#### 8. Synology login 错误码
+- **400**: No such account or incorrect password（密码错误或 base64 编码未解码）
+- **403**: 2-factor authentication code required（需要 OTP）
+- **404**: Failed to authenticate 2-factor authentication code（OTP 错误）
+- **406**: Enforce to authenticate with 2-factor authentication code（强制 OTP）
+
+#### 9. loginByDevice 关键参数
+- **device_id**: 群晖返回的 did（标识设备）
+- **device_name**: 人类可读设备名（如 "MySynologyApp"），**不要传成 deviceId**
+- **enable_device_token=yes**: 告诉群晖使用 device_id 登录
+- **路径**: `/webapi/auth.cgi?api=SYNO.API.Auth&version=6&method=login`（同一个 login method）
+
+#### 10. 密码加密兼容模式
+- **新版数据**: 以 `ENC:` 开头 + base64Url 编码
+- **旧版数据**: 可能是 base64 编码（无前缀），启发式判断
+- **判断逻辑**:
+  ```dart
+  if (data.startsWith('ENC:')) → 解码
+  else if (looksLikeBase64(data)) → 尝试解码（解码成功 + 是可打印字符 → 当密文处理）
+  else → 当明文处理
+  ```
 
 ### 转换工具
 - 主要工具：pdftotext（系统自带）

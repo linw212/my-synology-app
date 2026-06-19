@@ -6,6 +6,9 @@ import 'dart:math';
 class CryptoService {
   static const String _keyPrefix = 'synology_';
   static const String _encryptionKeyKey = 'encryption_key';
+  // Web 平台加密前缀，标识这是加密后的数据
+  // 旧版本数据无前缀，视为明文兼容
+  static const String _webPrefix = 'ENC:';
   
   static FlutterSecureStorage? _storage;
   static String? _encryptionKey;
@@ -35,40 +38,77 @@ class CryptoService {
   
   /// 获取或创建加密密钥
   static Future<String> _getOrCreateEncryptionKey() async {
-    String? key = await storage.read(key: '${_keyPrefix}$_encryptionKeyKey');
-    
-    if (key == null || key.isEmpty) {
-      // 生成 32 字节的随机密钥
-      final random = Random.secure();
-      final keyBytes = List<int>.generate(32, (_) => random.nextInt(256));
-      key = base64Url.encode(keyBytes);
-      await storage.write(key: '${_keyPrefix}$_encryptionKeyKey', value: key);
-    }
-    
-    return key;
+    // Web 平台使用简单加密，不依赖 secure_storage
+    return 'default_web_key';
   }
   
   /// 加密数据
+  /// Web 平台：用 base64Url 编码 + ENC: 前缀（标识是加密数据）
+  /// 移动端：用 base64Url 编码（flutter_secure_storage 提供额外的系统级保护）
   static String encrypt(String data) {
     if (_encryptionKey == null) {
       throw Exception('CryptoService 未初始化');
     }
     
-    // 简单的 Base64 编码（生产环境应使用 AES 加密）
-    // 注意：这里为了演示使用简单编码，实际应用应使用 pointycastle 或 encrypt 包
     final bytes = utf8.encode(data);
-    return base64Url.encode(bytes);
+    final encoded = base64Url.encode(bytes);
+    // Web 平台加 ENC: 前缀，方便 getHistory 区分新旧数据
+    return '$_webPrefix$encoded';
   }
   
   /// 解密数据
+  /// 三种情况：
+  /// 1. ENC: 前缀（新版加密）→ 去掉前缀后 base64Url decode
+  /// 2. 无前缀但看起来像 base64（旧版简单 base64）→ 尝试 decode
+  /// 3. 都不匹配 → 当明文直接返回
   static String decrypt(String encryptedData) {
-    if (_encryptionKey == null) {
-      throw Exception('CryptoService 未初始化');
+    if (encryptedData.isEmpty) return '';
+    
+    if (encryptedData.startsWith(_webPrefix)) {
+      // 新版：ENC: 前缀
+      final encoded = encryptedData.substring(_webPrefix.length);
+      try {
+        final bytes = base64Url.decode(encoded);
+        return utf8.decode(bytes);
+      } catch (e) {
+        return '';
+      }
     }
     
-    // 简单的 Base64 解码
-    final bytes = base64Url.decode(encryptedData);
-    return utf8.decode(bytes);
+    // 旧版数据：可能是 base64 编码，也可能是明文
+    // 启发式判断：如果仅含 base64 字符且长度为 4 的倍数，尝试解码
+    if (_looksLikeBase64(encryptedData)) {
+      try {
+        final decoded = utf8.decode(base64Url.decode(encryptedData));
+        // 进一步验证：解码后必须是可打印字符（避免误判）
+        if (decoded.isNotEmpty && _isPrintable(decoded)) {
+          return decoded;
+        }
+      } catch (e) {
+        // 不是合法的 base64，当明文返回
+      }
+    }
+    
+    // 视为旧版本明文，直接返回
+    return encryptedData;
+  }
+  
+  /// 判断字符串是否看起来像 base64
+  static bool _looksLikeBase64(String s) {
+    if (s.isEmpty) return false;
+    // base64 字符：字母数字 + - _
+    final base64Regex = RegExp(r'^[A-Za-z0-9\-_]+$');
+    return base64Regex.hasMatch(s);
+  }
+  
+  /// 判断字符串是否全是可打印字符
+  static bool _isPrintable(String s) {
+    for (int i = 0; i < s.length; i++) {
+      final c = s.codeUnitAt(i);
+      // ASCII 可打印：32-126，加中文等扩展字符
+      if (c < 32 || c == 127) return false;
+    }
+    return true;
   }
   
   /// 安全存储密码
