@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/auth/bloc/auth_bloc.dart';
 import '../../../core/system/bloc/system_bloc.dart';
-import '../../../shared/widgets/syno_loading.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
@@ -375,6 +374,16 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
+  // ===== 骨架屏：脉冲占位块 =====
+
+  Widget _shimmerBlock(BuildContext context, {double? width, double height = 14, BorderRadius? radius}) {
+    return _PulseBlock(
+      width: width,
+      height: height,
+      borderRadius: radius ?? BorderRadius.circular(4),
+    );
+  }
+
   // ===== 骨架屏：性能卡片 =====
 
   Widget _buildStatusGridSkeleton(BuildContext context) {
@@ -408,30 +417,18 @@ class DashboardPage extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const SynoSkeleton(width: 40, height: 40, borderRadius: BorderRadius.all(Radius.circular(10))),
+          _shimmerBlock(context, width: 40, height: 40, radius: BorderRadius.circular(10)),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SynoSkeleton(
-                  width: 30,
-                  height: 10,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+                _shimmerBlock(context, width: 32, height: 10),
                 const SizedBox(height: 6),
-                SynoSkeleton(
-                  width: 60,
-                  height: 16,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+                _shimmerBlock(context, width: 56, height: 16),
                 const SizedBox(height: 4),
-                SynoSkeleton(
-                  width: 80,
-                  height: 9,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+                _shimmerBlock(context, width: 80, height: 9),
               ],
             ),
           ),
@@ -460,46 +457,20 @@ class DashboardPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SynoSkeleton(
-            width: 80,
-            height: 15,
-            borderRadius: BorderRadius.circular(4),
-          ),
+          _shimmerBlock(context, width: 80, height: 15),
           const SizedBox(height: 12),
-          // 进度条骨架
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: const SynoSkeleton(width: double.infinity, height: 8),
+            child: SizedBox(
+              width: double.infinity,
+              height: 8,
+              child: _shimmerBlock(context, height: 8),
+            ),
           ),
+          const SizedBox(height: 14),
+          _shimmerBlock(context, width: double.infinity, height: 14),
           const SizedBox(height: 10),
-          // 卷列表骨架
-          Row(
-            children: [
-              const SynoSkeleton(width: 16, height: 16, borderRadius: BorderRadius.all(Radius.circular(8))),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SynoSkeleton(
-                  width: double.infinity,
-                  height: 13,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const SynoSkeleton(width: 16, height: 16, borderRadius: BorderRadius.all(Radius.circular(8))),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SynoSkeleton(
-                  width: double.infinity,
-                  height: 13,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ],
-          ),
+          _shimmerBlock(context, width: double.infinity, height: 14),
         ],
       ),
     );
@@ -977,5 +948,59 @@ class DashboardPage extends StatelessWidget {
       unitIndex++;
     }
     return '${size.toStringAsFixed(size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[unitIndex]}';
+  }
+}
+
+/// 脉冲骨架占位块 — 简单 opacity 动画，web 兼容性好
+class _PulseBlock extends StatefulWidget {
+  final double? width;
+  final double height;
+  final BorderRadius borderRadius;
+
+  const _PulseBlock({
+    this.width,
+    required this.height,
+    required this.borderRadius,
+  });
+
+  @override
+  State<_PulseBlock> createState() => _PulseBlockState();
+}
+
+class _PulseBlockState extends State<_PulseBlock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, child) {
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            color: Color.lerp(base, base.withOpacity(0.4), _ctrl.value),
+            borderRadius: widget.borderRadius,
+          ),
+        );
+      },
+    );
   }
 }
