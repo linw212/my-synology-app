@@ -81,6 +81,11 @@ final deviceId = (data['device_id'] ?? data['did']) as String?;
 - **启动**: `node proxy.js`
 - **用法**: 所有 API 请求通过 `http://localhost:3001/?url=<encoded_url>` 转发
 
+#### 5.1 Session 名称与 API 权限
+- **问题**: `session=FileStation` 只能访问 FileStation API，系统 API 返回 119（无效会话）
+- **解决**: 使用 `session=webui`（DSM 网页端 session，权限最全）
+- **原理**: 群晖的 session 名称决定 API 访问范围，`webui` 是默认网页端 session
+
 #### 6. OTP 验证参数
 - **必需参数**: `account`, `passwd`, `otp_code`, `session`, `format`
 - **信任设备**: `enable_device_token=yes`, `device_name=<name>`

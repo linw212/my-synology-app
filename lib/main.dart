@@ -8,6 +8,8 @@ import 'app/routes/app_router.dart';
 import 'core/api/synology_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
+import 'core/system/bloc/system_bloc.dart';
+import 'core/system/repositories/system_repository.dart';
 import 'core/theme/bloc/theme_bloc.dart';
 import 'core/crypto/crypto_service.dart';
 import 'features/dashboard/pages/dashboard_page.dart';
@@ -28,17 +30,19 @@ void main() async {
   final api = SynologyApi(dio);
   final authRepo = AuthRepository(api, prefs);
 
-  runApp(SynologyApp(prefs: prefs, authRepo: authRepo));
+  runApp(SynologyApp(prefs: prefs, authRepo: authRepo, api: api));
 }
 
 class SynologyApp extends StatelessWidget {
   final SharedPreferences prefs;
   final AuthRepository authRepo;
+  final SynologyApi api;
 
   const SynologyApp({
     super.key,
     required this.prefs,
     required this.authRepo,
+    required this.api,
   });
 
   @override
@@ -69,6 +73,18 @@ class SynologyApp extends StatelessWidget {
                 }
                 // 已登录显示主页
                 if (authState is Authenticated) {
+                  final server = authRepo.server;
+                  final sid = authRepo.sessionId;
+                  if (server != null && sid != null) {
+                    return BlocProvider<SystemBloc>(
+                      create: (_) => SystemBloc(
+                        repository: SystemRepository(api),
+                        server: server,
+                        sid: sid,
+                      ),
+                      child: const MainShell(),
+                    );
+                  }
                   return const MainShell();
                 }
                 // 其余状态（未登录、加载中、OTP、错误）都显示 LoginPage

@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/auth/bloc/auth_bloc.dart';
+import '../../../core/system/bloc/system_bloc.dart';
+import '../../../core/system/models/system_info.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
@@ -6,163 +11,271 @@ class DashboardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 顶部欢迎栏
-            _buildWelcomeHeader(context),
-            
-            // 系统状态卡片
-            _buildStatusGrid(context),
-            
-            // 存储空间卡片
-            _buildStorageCard(context),
-            
-            // 快捷操作
-            _buildQuickActions(context),
-            
-            // 最近活动
-            _buildRecentActivity(context),
-            
-            const SizedBox(height: 100), // 底部导航栏空间
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 顶部欢迎栏（用户信息）
+          _buildWelcomeHeader(context),
+          
+          // 系统性能卡片
+          _buildStatusGrid(context),
+          
+          // 存储空间卡片
+          _buildStorageCard(context),
+          
+          // 快捷操作
+          _buildQuickActions(context),
+          
+          // 磁盘温度
+          _buildDiskTempCard(context),
+          
+          const SizedBox(height: 100), // 底部导航栏空间
+        ],
+      ),
     );
   }
+
+  // ===== 用户信息头部 =====
 
   Widget _buildWelcomeHeader(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 60, 20, 20),
-      child: Row(
-        children: [
-          // 头像
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(28),
-            ),
-            child: const Center(
-              child: Text(
-                'L',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          
-          // 欢迎文字
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '欢迎回来',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+    return BlocBuilder<AuthBloc, AuthState>(
+      buildWhen: (prev, next) => prev.runtimeType != next.runtimeType,
+      builder: (context, authState) {
+        String username = '用户';
+        String server = '';
+        if (authState is Authenticated) {
+          username = authState.user.username;
+          server = authState.user.server;
+        }
+
+        return BlocBuilder<SystemBloc, SystemState>(
+          buildWhen: (prev, next) {
+            if (prev is SystemLoaded && next is SystemLoaded) {
+              return prev.info?.model != next.info?.model ||
+                     prev.info?.firmwareVer != next.info?.firmwareVer ||
+                     prev.info?.versionString != next.info?.versionString;
+            }
+            return prev.runtimeType != next.runtimeType;
+          },
+          builder: (context, state) {
+            String model = 'Synology NAS';
+            String dsm = 'DSM';
+            if (state is SystemLoaded && state.info != null) {
+              model = state.info!.model.isNotEmpty ? state.info!.model : model;
+              dsm = state.info!.dsmVersionText;
+            }
+
+            return Container(
+              padding: const EdgeInsets.fromLTRB(20, 60, 20, 20),
+              child: Row(
+                children: [
+                  // 头像
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: Center(
+                      child: Text(
+                        username.isNotEmpty ? username[0].toUpperCase() : 'U',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'DS920+ • DSM 7.2',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  const SizedBox(width: 16),
+                  
+                  // 欢迎文字
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '欢迎回来，$username',
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '$model · $dsm',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (server.isNotEmpty)
+                          Text(
+                            server,
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.6),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          
-          // 操作按钮
-          Row(
-            children: [
-              _buildHeaderButton(context, Icons.notifications_outlined),
-              const SizedBox(width: 12),
-              _buildHeaderButton(context, Icons.settings_outlined),
-            ],
-          ),
-        ],
-      ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
-  Widget _buildHeaderButton(BuildContext context, IconData icon) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Icon(icon, size: 20),
-    );
-  }
+  // ===== 性能状态卡片 =====
 
   Widget _buildStatusGrid(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.8,  // 增大卡片高度，避免溢出
-        children: [
-          _buildStatusCard(
-            context,
-            icon: Icons.memory,
-            label: 'CPU',
-            value: '45%',
-            detail: '4核心 · 8线程',
-            color: const Color(0xFF2563EB),
-            bgColor: const Color(0xFFEFF6FF),
+    return BlocBuilder<SystemBloc, SystemState>(
+      buildWhen: (prev, next) {
+        if (prev is SystemLoaded && next is SystemLoaded) {
+          return prev.utilization != next.utilization ||
+                 prev.info?.temperature != next.info?.temperature ||
+                 prev.info?.ramSize != next.info?.ramSize ||
+                 prev.noPermission != next.noPermission;
+        }
+        return prev.runtimeType != next.runtimeType;
+      },
+      builder: (context, state) {
+        // 权限不足时显示提示卡片
+        if (state is SystemLoaded && state.noPermission) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFF59E0B).withOpacity(0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline, color: Color(0xFFF59E0B), size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '性能数据需要管理员权限',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '当前账号无权访问系统监控 API，请使用管理员账号登录查看',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        double cpuPercent = 0;
+        String memUsed = '--';
+        String memTotal = '--';
+        double memPercent = 0;
+        String netRx = '--';
+        String netTx = '--';
+        int temperature = 0;
+
+        if (state is SystemLoaded && state.utilization != null) {
+          final u = state.utilization!;
+          cpuPercent = u.cpu.total;
+          memUsed = u.memory.usedText;
+          memTotal = u.memory.totalText;
+          memPercent = u.memory.usagePercent;
+          netRx = u.network.rxText;
+          netTx = u.network.txText;
+        }
+
+        // 温度从 SystemInfo 获取（不是 Utilization）
+        if (state is SystemLoaded && state.info != null) {
+          temperature = state.info!.temperature;
+        }
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.8,
+            children: [
+              _buildStatusCard(
+                context,
+                icon: Icons.memory,
+                label: 'CPU',
+                value: '${cpuPercent.toStringAsFixed(0)}%',
+                detail: state is SystemLoaded && state.info != null
+                    ? 'RAM ${state.info!.ramSizeText}'
+                    : '加载中...',
+                color: const Color(0xFF2563EB),
+                bgColor: const Color(0xFFEFF6FF),
+                progress: cpuPercent / 100,
+              ),
+              _buildStatusCard(
+                context,
+                icon: Icons.storage,
+                label: '内存',
+                value: memUsed,
+                detail: '总共 $memTotal (${memPercent.toStringAsFixed(0)}%)',
+                color: const Color(0xFF10B981),
+                bgColor: const Color(0xFFD1FAE5),
+                progress: memPercent / 100,
+              ),
+              _buildStatusCard(
+                context,
+                icon: Icons.arrow_downward,
+                label: '下载',
+                value: netRx,
+                detail: '上传 $netTx',
+                color: const Color(0xFFF59E0B),
+                bgColor: const Color(0xFFFEF3C7),
+                progress: null, // 网络不用进度条
+              ),
+              _buildStatusCard(
+                context,
+                icon: Icons.thermostat,
+                label: '温度',
+                value: temperature > 0 ? '$temperature°C' : '--',
+                detail: temperature > 50 ? '温度偏高！' : '正常运行',
+                color: temperature > 50
+                    ? const Color(0xFFEF4444)
+                    : const Color(0xFF8B5CF6),
+                bgColor: temperature > 50
+                    ? const Color(0xFFFEE2E2)
+                    : const Color(0xFFEDE9FE),
+                progress: null,
+              ),
+            ],
           ),
-          _buildStatusCard(
-            context,
-            icon: Icons.storage,
-            label: '内存',
-            value: '8.2 GB',
-            detail: '总共 16 GB',
-            color: const Color(0xFF10B981),
-            bgColor: const Color(0xFFD1FAE5),
-          ),
-          _buildStatusCard(
-            context,
-            icon: Icons.network_check,
-            label: '网络',
-            value: '125 MB/s',
-            detail: '上传 45 MB/s',
-            color: const Color(0xFFF59E0B),
-            bgColor: const Color(0xFFFEF3C7),
-          ),
-          _buildStatusCard(
-            context,
-            icon: Icons.thermostat,
-            label: '温度',
-            value: '42°C',
-            detail: '正常运行',
-            color: const Color(0xFFEF4444),
-            bgColor: const Color(0xFFFEE2E2),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -174,6 +287,7 @@ class DashboardPage extends StatelessWidget {
     required String detail,
     required Color color,
     required Color bgColor,
+    double? progress,
   }) {
     return Container(
       padding: const EdgeInsets.all(10),
@@ -202,7 +316,7 @@ class DashboardPage extends StatelessWidget {
             ),
             child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           
           // 信息
           Expanded(
@@ -210,13 +324,32 @@ class DashboardPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (progress != null)
+                      SizedBox(
+                        width: 50,
+                        height: 4,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: LinearProgressIndicator(
+                            value: progress.clamp(0, 1),
+                            backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+                            valueColor: AlwaysStoppedAnimation<Color>(color),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+                const SizedBox(height: 2),
                 Text(
                   value,
                   style: const TextStyle(
@@ -230,6 +363,7 @@ class DashboardPage extends StatelessWidget {
                     fontSize: 9,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
@@ -239,106 +373,159 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
+  // ===== 存储空间卡片 =====
+
   Widget _buildStorageCard(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // 标题行
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                '存储空间',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1FAE5),
-                  borderRadius: BorderRadius.circular(9999),
-                ),
-                child: const Text(
-                  '正常',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF10B981),
-                  ),
-                ),
+    return BlocBuilder<SystemBloc, SystemState>(
+      buildWhen: (prev, next) {
+        if (prev is SystemLoaded && next is SystemLoaded) {
+          return prev.utilization?.disks != next.utilization?.disks ||
+                 prev.noPermission != next.noPermission;
+        }
+        return prev.runtimeType != next.runtimeType;
+      },
+      builder: (context, state) {
+        // 权限不足时显示占位
+        if (state is SystemLoaded && state.noPermission) {
+          return const SizedBox.shrink();
+        }
+
+        int totalUtilization = 0;
+        int diskCount = 0;
+        String status = '正常';
+        bool isWarning = false;
+
+        if (state is SystemLoaded && state.utilization != null) {
+          for (final disk in state.utilization!.disks) {
+            totalUtilization += disk.utilization;
+            diskCount++;
+          }
+        }
+
+        final avgUtil = diskCount > 0 ? (totalUtilization / diskCount).round() : 0;
+        final ramSizeMB = state is SystemLoaded ? (state as SystemLoaded).info?.ramSize ?? 0 : 0;
+        final ramText = ramSizeMB >= 1024
+            ? '${(ramSizeMB / 1024).toStringAsFixed(0)} GB'
+            : '$ramSizeMB MB';
+
+        if (avgUtil > 90) {
+          status = '即将满';
+          isWarning = true;
+        }
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          
-          // 容量和百分比
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+          child: Column(
             children: [
+              // 标题行
               Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    '8.45 TB',
+                    '存储空间',
                     style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '/ 13.96 TB',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isWarning
+                          ? const Color(0xFFFEE2E2)
+                          : const Color(0xFFD1FAE5),
+                      borderRadius: BorderRadius.circular(9999),
+                    ),
+                    child: Text(
+                      status,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: isWarning
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFF10B981),
+                      ),
                     ),
                   ),
                 ],
               ),
-              const Text(
-                '60%',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF2563EB),
+              const SizedBox(height: 14),
+              
+              // 容量和百分比
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        'RAM $ramText',
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '$diskCount 个磁盘',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '$avgUtil%',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: isWarning
+                          ? const Color(0xFFEF4444)
+                          : const Color(0xFF2563EB),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              
+              // 进度条
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: avgUtil / 100.0,
+                  minHeight: 8,
+                  backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    isWarning
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFF2563EB),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          
-          // 进度条
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: 0.6,
-              minHeight: 8,
-              backgroundColor: Theme.of(context).colorScheme.outlineVariant,
-              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
+
+  // ===== 快捷操作 =====
 
   Widget _buildQuickActions(BuildContext context) {
     return Container(
@@ -450,109 +637,104 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _buildRecentActivity(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
+  // ===== 磁盘温度卡片 =====
+
+  Widget _buildDiskTempCard(BuildContext context) {
+    return BlocBuilder<SystemBloc, SystemState>(
+      buildWhen: (prev, next) {
+        if (prev is SystemLoaded && next is SystemLoaded) {
+          return prev.utilization?.disks != next.utilization?.disks ||
+                 prev.noPermission != next.noPermission;
+        }
+        return prev.runtimeType != next.runtimeType;
+      },
+      builder: (context, state) {
+        if (state is! SystemLoaded || state.utilization == null || state.noPermission) {
+          return const SizedBox.shrink();
+        }
+
+        final disks = state.utilization!.disks;
+        if (disks.isEmpty) return const SizedBox.shrink();
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '最近活动',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '硬盘状态',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...disks.map((disk) => _buildDiskRow(context, disk)),
+            ],
           ),
-          const SizedBox(height: 16),
-          _buildActivityItem(
-            context,
-            icon: Icons.insert_drive_file,
-            iconColor: const Color(0xFF3B82F6),
-            iconBg: const Color(0xFFEFF6FF),
-            name: 'report.pdf',
-            meta: '2 MB • 刚刚',
-          ),
-          _buildActivityItem(
-            context,
-            icon: Icons.image,
-            iconColor: const Color(0xFF10B981),
-            iconBg: const Color(0xFFD1FAE5),
-            name: 'photo.jpg',
-            meta: '3 MB • 2小时前',
-          ),
-          _buildActivityItem(
-            context,
-            icon: Icons.video_file,
-            iconColor: const Color(0xFFF59E0B),
-            iconBg: const Color(0xFFFEF3C7),
-            name: 'video.mp4',
-            meta: '1.2 GB • 昨天',
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildActivityItem(
-    BuildContext context, {
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
-    required String name,
-    required String meta,
-  }) {
+  Widget _buildDiskRow(BuildContext context, DiskInfo disk) {
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? iconColor.withOpacity(0.15)
-                  : iconBg,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: iconColor, size: 20),
+          Icon(
+            Icons.storage,
+            size: 18,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  disk.displayName.isNotEmpty ? disk.displayName : disk.device,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  meta,
+                  '${disk.type == "internal" ? "内置" : "外置"} · ${disk.device}',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
           ),
-          Icon(
-            Icons.chevron_right,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: disk.utilization > 80
+                  ? const Color(0xFFFEE2E2)
+                  : Theme.of(context).colorScheme.surfaceVariant,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${disk.utilization}%',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: disk.utilization > 80 ? const Color(0xFFEF4444) : null,
+              ),
+            ),
           ),
         ],
       ),

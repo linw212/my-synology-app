@@ -24,6 +24,7 @@ class AuthRepository {
 
   User? get currentUser => _currentUser;
   String? get sessionId => _sessionId;
+  String? get server => _server;
 
   Future<bool> isAuthenticated() async {
     _sessionId = _prefs.getString('session_id');
@@ -77,7 +78,7 @@ class AuthRepository {
       password: decryptedPassword,
       deviceId: history.deviceId!,
       deviceToken: history.deviceToken!,
-      session: 'FileStation',
+      session: 'webui',
     );
 
     _sessionId = result['sid'];
@@ -118,7 +119,7 @@ class AuthRepository {
       server: server,
       username: username,
       password: password,
-      session: 'FileStation',
+      session: 'webui',
     );
 
     if (result['sid'] != null) {
@@ -169,7 +170,7 @@ class AuthRepository {
       server: _server!,
       token: token,
       otp: otp,
-      session: 'FileStation',
+      session: 'webui',
       deviceName: deviceName,
       enableDeviceToken: trustDevice,
     );
