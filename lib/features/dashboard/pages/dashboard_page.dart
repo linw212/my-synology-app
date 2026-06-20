@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/auth/bloc/auth_bloc.dart';
 import '../../../core/system/bloc/system_bloc.dart';
-import '../../../core/system/models/system_info.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
@@ -22,13 +21,10 @@ class DashboardPage extends StatelessWidget {
           
           // 存储空间卡片
           _buildStorageCard(context),
-          
+
           // 快捷操作
           _buildQuickActions(context),
-          
-          // 磁盘温度
-          _buildDiskTempCard(context),
-          
+
           const SizedBox(height: 100), // 底部导航栏空间
         ],
       ),
@@ -612,12 +608,8 @@ class DashboardPage extends StatelessWidget {
           );
         }
 
-        // 兜底：没有 storage 数据时显示磁盘 IO 利用率
+        // 兜底：没有 storage 数据时，仅显示磁盘 IO 利用率（不再混 RAM 信息）
         final avgUtil = diskCount > 0 ? (totalUtilization / diskCount).round() : 0;
-        final ramSizeMB = state.info?.ramSize ?? 0;
-        final ramText = ramSizeMB >= 1024
-            ? '${(ramSizeMB / 1024).toStringAsFixed(0)} GB'
-            : '$ramSizeMB MB';
 
         if (avgUtil > 90) {
           status = '即将满';
@@ -639,6 +631,7 @@ class DashboardPage extends StatelessWidget {
             ],
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 标题行
               Row(
@@ -656,77 +649,45 @@ class DashboardPage extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: isWarning
                           ? const Color(0xFFFEE2E2)
-                          : const Color(0xFFD1FAE5),
+                          : const Color(0xFFFEE2E2),
                       borderRadius: BorderRadius.circular(9999),
                     ),
-                    child: Text(
-                      status,
+                    child: const Text(
+                      '无法获取',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: isWarning
-                            ? const Color(0xFFEF4444)
-                            : const Color(0xFF10B981),
+                        color: Color(0xFFEF4444),
                       ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
-              
-              // 容量和百分比
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        'RAM $ramText',
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '$diskCount 个磁盘',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '$avgUtil%',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: isWarning
-                          ? const Color(0xFFEF4444)
-                          : const Color(0xFF2563EB),
-                    ),
-                  ),
-                ],
+
+              const Text(
+                '暂无法读取卷容量信息',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '检测到 $diskCount 块磁盘 · 平均 I/O ${avgUtil}%',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 10),
-              
-              // 进度条
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: avgUtil / 100.0,
                   minHeight: 8,
                   backgroundColor: Theme.of(context).colorScheme.outlineVariant,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isWarning
-                        ? const Color(0xFFEF4444)
-                        : const Color(0xFF2563EB),
-                  ),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
                 ),
               ),
             ],
@@ -858,187 +819,23 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  // ===== 磁盘温度卡片 =====
 
-  Widget _buildDiskTempCard(BuildContext context) {
-    return BlocBuilder<SystemBloc, SystemState>(
-      buildWhen: (prev, next) {
-        if (prev is SystemLoaded && next is SystemLoaded) {
-          return prev.utilization?.disks != next.utilization?.disks ||
-                 prev.noPermission != next.noPermission;
-        }
-        return prev.runtimeType != next.runtimeType;
-      },
-      builder: (context, state) {
-        // 还在加载
-        if (state is! SystemLoaded) {
-          return const SizedBox.shrink();
-        }
+  // ===== 磁盘温度卡片已移除 =====
+  // 之前 _buildDiskTempCard 显示 Drive 1/Drive 2 的 I/O 利用率，
+  // 与设计文档（"系统监控详细设计文档"）不符（设计里磁盘监控在专门的系统监控页面带 Tab 切换），
+  // 故删除。硬盘详情可到系统监控入口查看。
 
-        // 权限不足：显示友好提示卡片，而不是完全隐藏
-        if (state.noPermission) {
-          return Container(
-            margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.lock_outline,
-                    color: Color(0xFFF59E0B),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '硬盘状态需要管理员权限',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '请使用管理员账号登录查看硬盘温度和健康状态',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        // 没数据
-        if (state.utilization == null) {
-          return const SizedBox.shrink();
-        }
-
-        final disks = state.utilization!.disks;
-        if (disks.isEmpty) {
-          return const SizedBox.shrink();
-        }
-
-        return Container(
-          margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.08),
-                blurRadius: 20,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '硬盘状态',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...disks.map((disk) => _buildDiskRow(context, disk)),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDiskRow(BuildContext context, DiskInfo disk) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Icon(
-            Icons.storage,
-            size: 18,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  disk.displayName.isNotEmpty ? disk.displayName : disk.device,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '${disk.type == "internal" ? "内置" : "外置"} · ${disk.device}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: disk.utilization > 80
-                  ? const Color(0xFFFEE2E2)
-                  : Theme.of(context).colorScheme.surfaceVariant,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '${disk.utilization}%',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: disk.utilization > 80 ? const Color(0xFFEF4444) : null,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 格式化字节数为可读字符串（自动选择 B/KB/MB/GB/TB）
+  /// 格式化字节数为可读字符串（自动选择 B/KB/MB/GB/TB/PB）
+  /// 用十进制（SI）单位，和群晖 DSM 一致
   String _formatSize(int bytes) {
     if (bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
     var size = bytes.toDouble();
     var unitIndex = 0;
-    while (size >= 1024 && unitIndex < units.length - 1) {
-      size /= 1024;
+    while (size >= 1000 && unitIndex < units.length - 1) {
+      size /= 1000;
       unitIndex++;
     }
-    return '${size.toStringAsFixed(size >= 100 ? 0 : 2)} ${units[unitIndex]}';
+    return '${size.toStringAsFixed(size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[unitIndex]}';
   }
 }

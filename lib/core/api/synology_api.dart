@@ -551,20 +551,19 @@ class SynologyApi {
   }
 
   /// 获取存储空间使用情况（卷容量）
-  /// API: SYNO.Storage.Cgi.Storage, method=load_info, version=1
+  /// 实测可用 API: SYNO.Storage.CGI.Storage，method=load_info
+  /// 返回 data.volumes[]，每个元素含 size.total/size.used/...（注意 size 是字符串！）
+  /// 之前用 SYNO.CMS.Storage.Volume list 会返回 VMM 集群内其他机器（如 nas-vm）的数据，不是本机 DS220+
   Future<List<Map<String, dynamic>>> getStorageUsage({
     required String server,
     required String sid,
   }) async {
     final normalizedServer = _normalizeServer(server);
     final baseUrl = '$normalizedServer/webapi';
-    // 注：群晖 API 的 SID 参数名在不同端点可能不同
-    // Core.System 用 _sid，Storage.Cgi 用 sid。两者都传，最大兼容性
     final queryParams = {
-      'api': 'SYNO.Storage.Cgi.Storage',
+      'api': 'SYNO.Storage.CGI.Storage',
       'version': '1',
       'method': 'load_info',
-      'sid': sid,
       '_sid': sid,
     };
 
@@ -581,7 +580,8 @@ class SynologyApi {
     }
 
     if (response.data['success'] == true) {
-      final volumes = response.data['data']?['volumes'] as List<dynamic>? ?? [];
+      final data = response.data['data'] as Map<String, dynamic>? ?? {};
+      final volumes = (data['volumes'] as List?) ?? const [];
       return volumes.cast<Map<String, dynamic>>();
     }
     final errorCode = response.data['error']?['code'];

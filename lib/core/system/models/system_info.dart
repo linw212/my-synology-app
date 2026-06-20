@@ -242,12 +242,46 @@ class StorageVolume {
   });
 
   factory StorageVolume.fromMap(Map<String, dynamic> data) {
+    // 兼容多种来源：
+    // 1) SYNO.Storage.CGI.Storage.load_info (本机真实数据，优先匹配)
+    //    → size.total / size.used (字符串数字), vol_path, raidType, device_type, fs_type
+    // 2) SYNO.CMS.Storage.Volume.list
+    //    → size_total / size_used / raid_type / pool_path
+    // 3) 其他老格式
+    //    → total_size / used_size / name / id
+
+    // 解析 size：可能是嵌套对象 {total: "xxx", used: "xxx"} 或顶层字段
+    int parseSize(dynamic v) {
+      if (v == null) return 0;
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v) ?? 0;
+      return 0;
+    }
+
+    final sizeObj = data['size'];
+    int total = 0;
+    int used = 0;
+    if (sizeObj is Map) {
+      total = parseSize(sizeObj['total']);
+      used = parseSize(sizeObj['used']);
+    }
+    if (total == 0) total = parseSize(data['size_total']);
+    if (total == 0) total = parseSize(data['total_size']);
+    if (used == 0) used = parseSize(data['size_used']);
+    if (used == 0) used = parseSize(data['used_size']);
+
+    // 名称：优先 vol_path（更友好），其次 id
+    final volPath = data['vol_path']?.toString();
+    final name = data['name']?.toString();
+    final id = data['id']?.toString() ?? data['pool_path']?.toString() ?? '';
+
     return StorageVolume(
-      id: data['id']?.toString() ?? '',
-      name: data['name']?.toString() ?? '',
-      totalSize: (data['total_size'] ?? 0).toInt(),
-      usedSize: (data['used_size'] ?? 0).toInt(),
-      deviceType: data['device_type']?.toString() ?? '',
+      id: id,
+      name: volPath ?? name ?? id,
+      totalSize: total,
+      usedSize: used,
+      deviceType: data['raidType']?.toString() ?? data['raid_type']?.toString() ?? data['device_type']?.toString() ?? '',
       fsType: data['fs_type']?.toString() ?? '',
     );
   }
@@ -261,16 +295,18 @@ class StorageVolume {
   /// 已用容量文本
   String get usedSizeText => _formatSize(usedSize);
 
-  /// 格式化字节数（B / KB / MB / GB / TB）
+  /// 格式化字节数（B / KB / MB / GB / TB / PB）
+  /// 注：群晖 DSM 用十进制（SI）单位，1 TB = 10^12 bytes = 1,000 GB
+  /// 如果用二进制（1 TiB = 2^40 = 1,024^4），4TB 硬盘会显示成 3.64TB，和 DSM 对不上
   static String _formatSize(int bytes) {
     if (bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
     var size = bytes.toDouble();
     var unitIndex = 0;
-    while (size >= 1024 && unitIndex < units.length - 1) {
-      size /= 1024;
+    while (size >= 1000 && unitIndex < units.length - 1) {
+      size /= 1000;
       unitIndex++;
     }
-    return '${size.toStringAsFixed(size >= 100 ? 0 : 2)} ${units[unitIndex]}';
+    return '${size.toStringAsFixed(size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[unitIndex]}';
   }
 }

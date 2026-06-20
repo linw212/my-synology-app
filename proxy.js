@@ -11,8 +11,19 @@
 const http = require('http');
 const https = require('https');
 const url = require('url');
+const fs = require('fs');
 
 const PORT = 3001;
+const LOG_FILE = '/tmp/synology_proxy.log';
+
+// 清空旧日志
+fs.writeFileSync(LOG_FILE, '');
+
+function logToFile(line) {
+  try {
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${line}\n`);
+  } catch (e) {}
+}
 
 const server = http.createServer((req, res) => {
   // 设置 CORS 头 - 必须最优先
@@ -36,7 +47,7 @@ const server = http.createServer((req, res) => {
 
   // 解析请求 URL
   const parsedUrl = url.parse(req.url, true);
-  const targetUrl = parsedUrl.query.url;
+  let targetUrl = parsedUrl.query.url;
 
   if (!targetUrl) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -74,6 +85,7 @@ const server = http.createServer((req, res) => {
 
   const proxyReq = httpModule.request(options, (proxyRes) => {
     console.log(`[Proxy Response] ${proxyRes.statusCode} from ${targetUrl}`);
+    logToFile(`STATUS ${proxyRes.statusCode} URL ${targetUrl}`);
 
     // 设置 CORS 头
     proxyRes.headers['access-control-allow-origin'] = '*';
@@ -88,8 +100,9 @@ const server = http.createServer((req, res) => {
     });
     proxyRes.on('end', () => {
       // 打印响应体（限制长度避免日志爆炸）
-      const preview = body.length > 500 ? body.substring(0, 500) + '...' : body;
+      const preview = body.length > 2000 ? body.substring(0, 2000) + '...[truncated]' : body;
       console.log(`[Proxy Body] ${preview}`);
+      logToFile(`BODY ${body}`);
 
       res.writeHead(proxyRes.statusCode, proxyRes.headers);
       res.end(body);

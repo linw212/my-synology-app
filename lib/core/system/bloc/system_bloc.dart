@@ -268,12 +268,8 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         server: _server,
         sid: _sid,
       );
-      print('[SystemBloc] getStorageUsage raw count: ${rawData.length}');
+      print('[SystemBloc] getStorageUsage: ${rawData.length} volumes');
       storage = rawData;
-      print('[SystemBloc] parsed ${storage!.length} storage volumes');
-      for (final v in storage!) {
-        print('[SystemBloc]   - ${v.name} (id=${v.id}) used=${v.usedSize} total=${v.totalSize} device=${v.deviceType}');
-      }
     } catch (e) {
       if (_isPermissionDenied(e)) {
         storageNoPermission = true;
