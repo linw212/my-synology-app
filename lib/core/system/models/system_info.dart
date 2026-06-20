@@ -1,0 +1,276 @@
+/// 系统信息模型
+/// 响应格式: SYNO.Core.System, method=info, version=3
+class SystemInfo {
+  final String model;        // NAS 型号，如 "DS920+"
+  final String firmwareVer;  // DSM 版本，如 "7.2-64570"
+  final String versionString; // DSM 版本字符串，如 "DSM 7.2-64570"
+  final int ramSize;         // 内存大小 (MB)
+  final int temperature;     // 温度 (°C)
+  final bool temperatureWarn; // 温度是否过高
+  final int upTime;          // 运行时间 (秒)
+
+  SystemInfo({
+    this.model = '',
+    this.firmwareVer = '',
+    this.versionString = '',
+    this.ramSize = 0,
+    this.temperature = 0,
+    this.temperatureWarn = false,
+    this.upTime = 0,
+  });
+
+  factory SystemInfo.fromMap(Map<String, dynamic> data) {
+    return SystemInfo(
+      model: data['model'] ?? '',
+      firmwareVer: data['version'] ?? '',
+      versionString: data['version_string'] ?? '',
+      ramSize: data['ram_size'] ?? 0,
+      temperature: data['temperature'] ?? 0,
+      temperatureWarn: data['temperature_warn'] ?? false,
+      upTime: data['up_time'] ?? 0,
+    );
+  }
+
+  String get ramSizeText {
+    if (ramSize >= 1024) return '${(ramSize / 1024).toStringAsFixed(0)} GB';
+    return '$ramSize MB';
+  }
+
+  String get dsmVersionText {
+    return versionString.isNotEmpty ? versionString : 'DSM $firmwareVer';
+  }
+
+  String get upTimeText {
+    if (upTime <= 0) return '';
+    final days = upTime ~/ 86400;
+    final hours = (upTime % 86400) ~/ 3600;
+    if (days > 0) return '$days 天 $hours 小时';
+    final minutes = (upTime % 3600) ~/ 60;
+    return '$hours 小时 $minutes 分钟';
+  }
+}
+
+/// 实时性能数据模型
+/// 响应格式: SYNO.Core.System.Utilization, method=get, version=1
+class SystemUtilization {
+  final CpuUsage cpu;
+  final MemoryUsage memory;
+  final NetworkUsage network;
+  final List<DiskInfo> disks;
+  final int ramSizeMB; // 从 SystemInfo 传入，用于计算内存百分比
+
+  SystemUtilization({
+    required this.cpu,
+    required this.memory,
+    required this.network,
+    required this.disks,
+    this.ramSizeMB = 0,
+  });
+
+  factory SystemUtilization.fromMap(Map<String, dynamic> data, {int ramSizeMB = 0}) {
+    // CPU: user_load, system_load, other_load (都是百分比)
+    final cpuData = data['cpu'] as Map<String, dynamic>? ?? {};
+    final userLoad = (cpuData['user_load'] ?? 0).toDouble();
+    final systemLoad = (cpuData['system_load'] ?? 0).toDouble();
+    final otherLoad = (cpuData['other_load'] ?? 0).toDouble();
+    final cpu = CpuUsage(
+      total: userLoad + systemLoad + otherLoad,
+      user: userLoad,
+      system: systemLoad,
+      iowait: otherLoad,
+    );
+
+    // 内存: real_usage 是百分比，total_real 是 KB
+    final memData = data['memory'] as Map<String, dynamic>? ?? {};
+    final realUsagePercent = (memData['real_usage'] ?? 0).toDouble(); // 百分比
+    final totalRealKB = memData['total_real'] ?? 0; // KB
+    final totalRealMB = (totalRealKB / 1024).round(); // 转换为 MB
+    final usedRealMB = (totalRealMB * realUsagePercent / 100).round(); // 计算已用 MB
+    final memory = MemoryUsage(
+      totalReal: totalRealMB,
+      usedReal: usedRealMB,
+    );
+
+    // 网络
+    final networkList = data['network'] as List<dynamic>? ?? [];
+    final network = networkList.isNotEmpty
+        ? NetworkUsage.fromMap(networkList[0] as Map<String, dynamic>)
+        : NetworkUsage();
+
+    // 磁盘: disk.disk 数组
+    final diskWrapper = data['disk'] as Map<String, dynamic>? ?? {};
+    final diskList = diskWrapper['disk'] as List<dynamic>? ?? [];
+    final disks = diskList
+        .map((d) => DiskInfo.fromMap(d as Map<String, dynamic>))
+        .toList();
+
+    return SystemUtilization(
+      cpu: cpu,
+      memory: memory,
+      network: network,
+      disks: disks,
+      ramSizeMB: ramSizeMB,
+    );
+  }
+}
+
+/// CPU 使用率
+class CpuUsage {
+  final double total;   // 总使用率 %
+  final double user;    // 用户态 %
+  final double system;  // 内核态 %
+  final double iowait;  // IO 等待 %
+
+  CpuUsage({
+    this.total = 0,
+    this.user = 0,
+    this.system = 0,
+    this.iowait = 0,
+  });
+}
+
+/// 内存使用情况
+class MemoryUsage {
+  final int totalReal;  // 总物理内存 (MB)
+  final int usedReal;   // 已用物理内存 (MB)
+
+  MemoryUsage({
+    this.totalReal = 0,
+    this.usedReal = 0,
+  });
+
+  /// 使用率百分比
+  double get usagePercent {
+    if (totalReal == 0) return 0;
+    return (usedReal / totalReal) * 100;
+  }
+
+  /// 格式化：已用
+  String get usedText {
+    if (usedReal >= 1024) return '${(usedReal / 1024).toStringAsFixed(1)} GB';
+    return '$usedReal MB';
+  }
+
+  /// 格式化：总量
+  String get totalText {
+    if (totalReal >= 1024) return '${(totalReal / 1024).toStringAsFixed(0)} GB';
+    return '$totalReal MB';
+  }
+}
+
+/// 网络使用情况
+class NetworkUsage {
+  final int rx;  // 下载速度 (bytes/s)
+  final int tx;  // 上传速度 (bytes/s)
+  final String device;
+
+  NetworkUsage({this.rx = 0, this.tx = 0, this.device = 'eth0'});
+
+  factory NetworkUsage.fromMap(Map<String, dynamic> data) {
+    return NetworkUsage(
+      rx: data['rx'] ?? 0,
+      tx: data['tx'] ?? 0,
+      device: data['device'] ?? 'eth0',
+    );
+  }
+
+  /// 格式化下载速度
+  String get rxText => _formatSpeed(rx);
+
+  /// 格式化上传速度
+  String get txText => _formatSpeed(tx);
+
+  static String _formatSpeed(int bytesPerSec) {
+    if (bytesPerSec >= 1024 * 1024) {
+      return '${(bytesPerSec / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+    } else if (bytesPerSec >= 1024) {
+      return '${(bytesPerSec / 1024).toStringAsFixed(1)} KB/s';
+    }
+    return '$bytesPerSec B/s';
+  }
+}
+
+/// 磁盘信息
+/// 注意: Utilization API 的 disk 字段不包含温度和容量
+/// 温度和容量需要从 SYNO.Storage.CGI.Storage 获取
+class DiskInfo {
+  final String device;
+  final String displayName;
+  final String type;       // internal, external
+  final int utilization;   // 使用率 %
+  final int readAccess;    // 读取次数
+  final int writeAccess;   // 写入次数
+
+  DiskInfo({
+    this.device = '',
+    this.displayName = '',
+    this.type = 'internal',
+    this.utilization = 0,
+    this.readAccess = 0,
+    this.writeAccess = 0,
+  });
+
+  factory DiskInfo.fromMap(Map<String, dynamic> data) {
+    return DiskInfo(
+      device: data['device'] ?? '',
+      displayName: data['display_name'] ?? '',
+      type: data['type'] ?? 'internal',
+      utilization: data['utilization'] ?? 0,
+      readAccess: data['read_access'] ?? 0,
+      writeAccess: data['write_access'] ?? 0,
+    );
+  }
+}
+
+/// 存储空间模型
+/// API: SYNO.Storage.Cgi.Storage, method=load_info, version=1
+class StorageVolume {
+  final String id;          // 卷 ID
+  final String name;        // 卷名（如 volume1）
+  final int totalSize;      // 总容量（字节）
+  final int usedSize;       // 已用容量（字节）
+  final String deviceType;  // RAID 类型（如 RAID1）
+  final String fsType;      // 文件系统类型（btrfs/ext4）
+
+  StorageVolume({
+    this.id = '',
+    this.name = '',
+    this.totalSize = 0,
+    this.usedSize = 0,
+    this.deviceType = '',
+    this.fsType = '',
+  });
+
+  factory StorageVolume.fromMap(Map<String, dynamic> data) {
+    return StorageVolume(
+      id: data['id']?.toString() ?? '',
+      name: data['name']?.toString() ?? '',
+      totalSize: (data['total_size'] ?? 0).toInt(),
+      usedSize: (data['used_size'] ?? 0).toInt(),
+      deviceType: data['device_type']?.toString() ?? '',
+      fsType: data['fs_type']?.toString() ?? '',
+    );
+  }
+
+  /// 使用率百分比
+  double get usedPercent => totalSize > 0 ? (usedSize / totalSize) * 100 : 0;
+
+  /// 总容量文本（自动选择单位）
+  String get totalSizeText => _formatSize(totalSize);
+
+  /// 已用容量文本
+  String get usedSizeText => _formatSize(usedSize);
+
+  /// 格式化字节数（B / KB / MB / GB / TB）
+  static String _formatSize(int bytes) {
+    if (bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var size = bytes.toDouble();
+    var unitIndex = 0;
+    while (size >= 1024 && unitIndex < units.length - 1) {
+      size /= 1024;
+      unitIndex++;
+    }
+    return '${size.toStringAsFixed(size >= 100 ? 0 : 2)} ${units[unitIndex]}';
+  }
+}

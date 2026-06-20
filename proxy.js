@@ -74,15 +74,26 @@ const server = http.createServer((req, res) => {
 
   const proxyReq = httpModule.request(options, (proxyRes) => {
     console.log(`[Proxy Response] ${proxyRes.statusCode} from ${targetUrl}`);
-    
+
     // 设置 CORS 头
     proxyRes.headers['access-control-allow-origin'] = '*';
     proxyRes.headers['access-control-allow-methods'] = 'GET, POST, OPTIONS, PUT, DELETE';
     proxyRes.headers['access-control-allow-headers'] = '*';
     proxyRes.headers['access-control-allow-credentials'] = 'true';
 
-    res.writeHead(proxyRes.statusCode, proxyRes.headers);
-    proxyRes.pipe(res);
+    // 收集响应体以便打印（仅对 JSON 比较短的响应）
+    let body = '';
+    proxyRes.on('data', (chunk) => {
+      body += chunk.toString();
+    });
+    proxyRes.on('end', () => {
+      // 打印响应体（限制长度避免日志爆炸）
+      const preview = body.length > 500 ? body.substring(0, 500) + '...' : body;
+      console.log(`[Proxy Body] ${preview}`);
+
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      res.end(body);
+    });
   });
 
   proxyReq.on('error', (error) => {
@@ -99,7 +110,7 @@ const server = http.createServer((req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`CORS Proxy Server running at http://localhost:${PORT}`);
-  console.log(`Usage: http://localhost:${PORT}/?url=<target_url>`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`CORS Proxy Server running at http://0.0.0.0:${PORT}`);
+  console.log(`Usage: http://<host>:${PORT}/?url=<target_url>`);
 });

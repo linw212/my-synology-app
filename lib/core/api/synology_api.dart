@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+// ignore: avoid_web_libraries_in_flutter
+import 'dart:html' as html;
 
 /// 当群晖要求 OTP 验证时抛出这个异常
 /// 携带 token 和 otpTypes，让上层切到 OTP 输入页
@@ -14,7 +16,29 @@ class OtpRequiredException implements Exception {
 
 class SynologyApi {
   final Dio _dio;
-  static const String _proxyUrl = 'http://localhost:3001';
+
+  /// CORS 代理地址
+  /// - Web 端：使用当前页面的 hostname（自动适配电脑/手机访问）
+  /// - 这样手机访问 http://100.112.3.44:8080 时，会自动请求 http://100.112.3.44:3001
+  /// - 电脑访问 http://localhost:8080 时，自动请求 http://localhost:3001
+  static String get _proxyUrl {
+    if (kIsWeb) {
+      // 浏览器中通过 window.location.hostname 自动获取当前访问的主机名
+      // ignore: avoid_web_libraries_in_flutter
+      return 'http://${_webHostname()}:3001';
+    }
+    return 'http://localhost:3001';
+  }
+
+  // 通过 dart:html / dart:js 获取 web 端 hostname
+  static String _webHostname() {
+    try {
+      // ignore: avoid_web_libraries_in_flutter
+      return (html.window.location.hostname ?? 'localhost');
+    } catch (_) {
+      return 'localhost';
+    }
+  }
 
   // 保存最近一次登录的账号密码，用于 OTP 验证
   String? _username;
@@ -298,7 +322,13 @@ class SynologyApi {
   /// 使用已保存的 device_token 登录（跳过 OTP 验证）
   /// 群晖官方推荐：在同一个 login 接口里加 device_id 参数，
   /// 如果该 device_id 还有效就直接返回 sid；如果失效了会返回 403/406 要求重新 OTP。
-  /// 这种方案比单独的 login_by_device 方法兼容性更好（所有 DSM 6+ 都支持）
+  ///
+  /// 重要：必须使用 version=3 + 不传 enable_syno_token。
+  /// - version=6 配合 enable_syno_token=yes 会触发群晖的 synotoken (CSRF) 机制，
+  ///   服务器会返回 synotoken 并要求后续所有 API 调用带 X-SYNO-TOKEN 头，
+  ///   否则会返回 119/102 错误（"无权限"），让 SID 看起来权限不足。
+  /// - version=3 是普通登录协议，行为和手动输入密码完全一致。
+  /// - device_id 仍然保留，让 DSM 在设备已信任时跳过 OTP 验证。
   Future<Map<String, dynamic>> loginByDevice({
     required String server,
     required String account,
@@ -309,12 +339,17 @@ class SynologyApi {
   }) async {
     final normalizedServer = _normalizeServer(server);
     final baseUrl = '$normalizedServer/webapi';
-    // 关键：device_id 字段同时承担 "login by device" 作用
+    // 保存账号密码 + server：万一 device_id 失效需要回退到 OTP 流程
+    // verifyOtp() 内部要用到 _username / _password / _lastServer
+    _username = account;
+    _password = password;
+    _lastServer = server;
+    // 关键：device_id 字段让 DSM 把这次登录识别为"信任设备登录"
     // 群晖 API: 在 login 接口加 device_id，设备有效就直接 sid，否则报 OTP 错误
     // device_name 必须是人类可读字符串，不能跟 device_id 一样
     final queryParams = {
       'api': 'SYNO.API.Auth',
-      'version': '6', // 6+ 都支持 enable_device_token + device_id
+      'version': '3', // 和 login 保持一致，避免 enable_syno_token 触发的权限问题
       'method': 'login',
       'account': account,
       'passwd': password,
@@ -322,8 +357,8 @@ class SynologyApi {
       'device_name': 'MySynologyApp', // 人类可读的设备名
       'session': session,
       'format': 'sid',
-      'enable_syno_token': 'yes',
-      'enable_device_token': 'yes', // 告诉群晖"我要用 device_id 登录"
+      // 注意：故意不传 enable_syno_token / enable_device_token
+      // 这两个参数会触发 synotoken (CSRF) 机制，要求后续 API 带 X-SYNO-TOKEN 头
     };
 
     Response response;
@@ -464,7 +499,9 @@ class SynologyApi {
     if (response.data['success'] == true) {
       return response.data['data'] ?? {};
     }
-    throw Exception('获取性能数据失败');
+    // 抛出带 error code 的异常，system_bloc 可据此判断权限
+    final errorCode = response.data['error']?['code'];
+    throw Exception('获取性能数据失败: $errorCode');
   }
 
   // ===== File Station 接口 =====
@@ -511,6 +548,44 @@ class SynologyApi {
 
       throw Exception('获取文件信息失败');
     }
+  }
+
+  /// 获取存储空间使用情况（卷容量）
+  /// API: SYNO.Storage.Cgi.Storage, method=load_info, version=1
+  Future<List<Map<String, dynamic>>> getStorageUsage({
+    required String server,
+    required String sid,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    // 注：群晖 API 的 SID 参数名在不同端点可能不同
+    // Core.System 用 _sid，Storage.Cgi 用 sid。两者都传，最大兼容性
+    final queryParams = {
+      'api': 'SYNO.Storage.Cgi.Storage',
+      'version': '1',
+      'method': 'load_info',
+      'sid': sid,
+      '_sid': sid,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/entry.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      final volumes = response.data['data']?['volumes'] as List<dynamic>? ?? [];
+      return volumes.cast<Map<String, dynamic>>();
+    }
+    final errorCode = response.data['error']?['code'];
+    throw Exception('获取存储空间失败: $errorCode');
   }
 
   Future<Map<String, dynamic>> listSharedFolders({

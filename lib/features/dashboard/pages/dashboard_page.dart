@@ -380,14 +380,71 @@ class DashboardPage extends StatelessWidget {
       buildWhen: (prev, next) {
         if (prev is SystemLoaded && next is SystemLoaded) {
           return prev.utilization?.disks != next.utilization?.disks ||
+                 prev.info?.ramSize != next.info?.ramSize ||
+                 prev.storage != next.storage ||
+                 prev.storageNoPermission != next.storageNoPermission ||
                  prev.noPermission != next.noPermission;
         }
         return prev.runtimeType != next.runtimeType;
       },
       builder: (context, state) {
-        // 权限不足时显示占位
+        // 权限不足时显示占位提示
         if (state is SystemLoaded && state.noPermission) {
-          return const SizedBox.shrink();
+          return Container(
+            margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.lock_outline,
+                    color: Color(0xFFF59E0B),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '存储空间需要管理员权限',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '请使用管理员账号登录查看存储空间使用情况',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
         }
 
         int totalUtilization = 0;
@@ -402,8 +459,162 @@ class DashboardPage extends StatelessWidget {
           }
         }
 
+        // 如果 utilization 还没回来（state.info 可能先到），保持占位
+        if (state is! SystemLoaded) {
+          return const SizedBox.shrink();
+        }
+
+        // 优先使用 Storage API 返回的卷容量数据
+        final storageVolumes = state.storage;
+        if (storageVolumes != null && storageVolumes.isNotEmpty) {
+          // 累加所有卷的容量
+          int totalAll = 0;
+          int usedAll = 0;
+          for (final v in storageVolumes) {
+            totalAll += v.totalSize;
+            usedAll += v.usedSize;
+          }
+          final usedPercent = totalAll > 0
+              ? ((usedAll / totalAll) * 100).round()
+              : 0;
+          final isStorageWarn = usedPercent > 90;
+
+          return Container(
+            margin: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                // 标题行
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      '存储空间',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isStorageWarn
+                            ? const Color(0xFFFEE2E2)
+                            : const Color(0xFFD1FAE5),
+                        borderRadius: BorderRadius.circular(9999),
+                      ),
+                      child: Text(
+                        isStorageWarn ? '即将满' : '正常',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: isStorageWarn
+                              ? const Color(0xFFEF4444)
+                              : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // 容量和百分比
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${_formatSize(usedAll)} / ${_formatSize(totalAll)}',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$usedPercent%',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: isStorageWarn
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFF2563EB),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                // 进度条
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: usedPercent / 100.0,
+                    minHeight: 8,
+                    backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      isStorageWarn
+                          ? const Color(0xFFEF4444)
+                          : const Color(0xFF2563EB),
+                    ),
+                  ),
+                ),
+
+                // 如果有多个卷，列出每个卷
+                if (storageVolumes.length > 1) ...[
+                  const SizedBox(height: 12),
+                  ...storageVolumes.map((v) => Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.storage_rounded,
+                          size: 14,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          v.name.isNotEmpty ? v.name : 'volume${v.id}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${v.usedSizeText} / ${v.totalSizeText}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+                ],
+              ],
+            ),
+          );
+        }
+
+        // 兜底：没有 storage 数据时显示磁盘 IO 利用率
         final avgUtil = diskCount > 0 ? (totalUtilization / diskCount).round() : 0;
-        final ramSizeMB = state is SystemLoaded ? (state as SystemLoaded).info?.ramSize ?? 0 : 0;
+        final ramSizeMB = state.info?.ramSize ?? 0;
         final ramText = ramSizeMB >= 1024
             ? '${(ramSizeMB / 1024).toStringAsFixed(0)} GB'
             : '$ramSizeMB MB';
@@ -530,7 +741,7 @@ class DashboardPage extends StatelessWidget {
   Widget _buildQuickActions(BuildContext context) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(20),
@@ -545,44 +756,51 @@ class DashboardPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '快捷操作',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '快捷操作',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           const SizedBox(height: 16),
-          GridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 4,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 16,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _buildActionButton(
-                context,
-                icon: Icons.folder_outlined,
-                label: '文件管理',
-                color: const Color(0xFF667eea),
+              Expanded(
+                child: _buildActionButton(
+                  context,
+                  icon: Icons.folder_outlined,
+                  label: '文件管理',
+                  color: const Color(0xFF667eea),
+                ),
               ),
-              _buildActionButton(
-                context,
-                icon: Icons.photo_library_outlined,
-                label: '图库',
-                color: const Color(0xFFf093fb),
+              Expanded(
+                child: _buildActionButton(
+                  context,
+                  icon: Icons.photo_library_outlined,
+                  label: '图库',
+                  color: const Color(0xFFf093fb),
+                ),
               ),
-              _buildActionButton(
-                context,
-                icon: Icons.download_outlined,
-                label: '下载',
-                color: const Color(0xFF4facfe),
+              Expanded(
+                child: _buildActionButton(
+                  context,
+                  icon: Icons.download_outlined,
+                  label: '下载',
+                  color: const Color(0xFF4facfe),
+                ),
               ),
-              _buildActionButton(
-                context,
-                icon: Icons.settings_outlined,
-                label: '设置',
-                color: const Color(0xFF434343),
+              Expanded(
+                child: _buildActionButton(
+                  context,
+                  icon: Icons.settings_outlined,
+                  label: '设置',
+                  color: const Color(0xFF434343),
+                ),
               ),
             ],
           ),
@@ -621,16 +839,19 @@ class DashboardPage extends StatelessWidget {
           child: Icon(icon, color: Colors.white, size: 22),
         ),
         const SizedBox(height: 6),
-        Flexible(
+        // 使用 Padding 给文字留出左右边距，避免贴边
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
           child: Text(
             label,
             style: TextStyle(
               fontSize: 11,
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
+            // 允许换行，最长 2 行
+            maxLines: 2,
             textAlign: TextAlign.center,
+            softWrap: true,
           ),
         ),
       ],
@@ -649,12 +870,79 @@ class DashboardPage extends StatelessWidget {
         return prev.runtimeType != next.runtimeType;
       },
       builder: (context, state) {
-        if (state is! SystemLoaded || state.utilization == null || state.noPermission) {
+        // 还在加载
+        if (state is! SystemLoaded) {
+          return const SizedBox.shrink();
+        }
+
+        // 权限不足：显示友好提示卡片，而不是完全隐藏
+        if (state.noPermission) {
+          return Container(
+            margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.lock_outline,
+                    color: Color(0xFFF59E0B),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '硬盘状态需要管理员权限',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '请使用管理员账号登录查看硬盘温度和健康状态',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        // 没数据
+        if (state.utilization == null) {
           return const SizedBox.shrink();
         }
 
         final disks = state.utilization!.disks;
-        if (disks.isEmpty) return const SizedBox.shrink();
+        if (disks.isEmpty) {
+          return const SizedBox.shrink();
+        }
 
         return Container(
           margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -739,5 +1027,18 @@ class DashboardPage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// 格式化字节数为可读字符串（自动选择 B/KB/MB/GB/TB）
+  String _formatSize(int bytes) {
+    if (bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var size = bytes.toDouble();
+    var unitIndex = 0;
+    while (size >= 1024 && unitIndex < units.length - 1) {
+      size /= 1024;
+      unitIndex++;
+    }
+    return '${size.toStringAsFixed(size >= 100 ? 0 : 2)} ${units[unitIndex]}';
   }
 }
