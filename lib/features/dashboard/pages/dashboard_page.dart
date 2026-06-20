@@ -951,7 +951,7 @@ class DashboardPage extends StatelessWidget {
   }
 }
 
-/// 脉冲骨架占位块 — 简单 opacity 动画，web 兼容性好
+/// 骨架占位块 — 使用 FadeTransition 做透明度脉冲，web 兼容
 class _PulseBlock extends StatefulWidget {
   final double? width;
   final double height;
@@ -975,7 +975,7 @@ class _PulseBlockState extends State<_PulseBlock>
   void initState() {
     super.initState();
     _ctrl = AnimationController(
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 1400),
       vsync: this,
     )..repeat(reverse: true);
   }
@@ -988,19 +988,23 @@ class _PulseBlockState extends State<_PulseBlock>
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (context, child) {
-        return Container(
-          width: widget.width,
-          height: widget.height,
-          decoration: BoxDecoration(
-            color: Color.lerp(base, base.withOpacity(0.4), _ctrl.value),
-            borderRadius: widget.borderRadius,
-          ),
-        );
-      },
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // 浅色模式: 灰色块, 深色模式: 浅灰色块
+    final skeletonColor = isDark
+        ? const Color(0xFF3A3F47)
+        : const Color(0xFFE2E8F0);
+    return FadeTransition(
+      opacity: Tween<double>(begin: 1.0, end: 0.4).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
+      ),
+      child: Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: skeletonColor,
+          borderRadius: widget.borderRadius,
+        ),
+      ),
     );
   }
 }
