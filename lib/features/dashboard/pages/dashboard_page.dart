@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/auth/bloc/auth_bloc.dart';
 import '../../../core/system/bloc/system_bloc.dart';
+import '../../../shared/widgets/syno_loading.dart';
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
@@ -143,6 +144,11 @@ class DashboardPage extends StatelessWidget {
         return prev.runtimeType != next.runtimeType;
       },
       builder: (context, state) {
+        // 加载中：骨架屏
+        if (state is SystemLoading || state is SystemInitial) {
+          return _buildStatusGridSkeleton(context);
+        }
+
         // 权限不足时显示提示卡片
         if (state is SystemLoaded && state.noPermission) {
           return Padding(
@@ -369,6 +375,136 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
+  // ===== 骨架屏：性能卡片 =====
+
+  Widget _buildStatusGridSkeleton(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.8,
+        children: List.generate(4, (_) => _buildStatusCardSkeleton(context)),
+      ),
+    );
+  }
+
+  Widget _buildStatusCardSkeleton(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const SynoSkeleton(width: 40, height: 40, borderRadius: BorderRadius.all(Radius.circular(10))),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SynoSkeleton(
+                  width: 30,
+                  height: 10,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(height: 6),
+                SynoSkeleton(
+                  width: 60,
+                  height: 16,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(height: 4),
+                SynoSkeleton(
+                  width: 80,
+                  height: 9,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ===== 骨架屏：存储卡片 =====
+
+  Widget _buildStorageSkeleton(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SynoSkeleton(
+            width: 80,
+            height: 15,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          const SizedBox(height: 12),
+          // 进度条骨架
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: const SynoSkeleton(width: double.infinity, height: 8),
+          ),
+          const SizedBox(height: 10),
+          // 卷列表骨架
+          Row(
+            children: [
+              const SynoSkeleton(width: 16, height: 16, borderRadius: BorderRadius.all(Radius.circular(8))),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SynoSkeleton(
+                  width: double.infinity,
+                  height: 13,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const SynoSkeleton(width: 16, height: 16, borderRadius: BorderRadius.all(Radius.circular(8))),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SynoSkeleton(
+                  width: double.infinity,
+                  height: 13,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   // ===== 存储空间卡片 =====
 
   Widget _buildStorageCard(BuildContext context) {
@@ -455,7 +591,11 @@ class DashboardPage extends StatelessWidget {
           }
         }
 
-        // 如果 utilization 还没回来（state.info 可能先到），保持占位
+        // 加载中：骨架屏
+        if (state is SystemLoading || state is SystemInitial) {
+          return _buildStorageSkeleton(context);
+        }
+
         if (state is! SystemLoaded) {
           return const SizedBox.shrink();
         }
