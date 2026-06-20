@@ -143,12 +143,7 @@ class DashboardPage extends StatelessWidget {
         return prev.runtimeType != next.runtimeType;
       },
       builder: (context, state) {
-        // 加载中：骨架屏
-        if (state is SystemLoading || state is SystemInitial) {
-          return _buildStatusGridSkeleton(context);
-        }
-
-        // 权限不足时显示提示卡片
+        // 权限不足时显示提示卡片（优先判断）
         if (state is SystemLoaded && state.noPermission) {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -192,6 +187,12 @@ class DashboardPage extends StatelessWidget {
               ),
             ),
           );
+        }
+
+        // 数据未就绪：骨架屏（utilization 加载中）
+        final isDataReady = state is SystemLoaded && state.utilization != null;
+        if (state is SystemLoading || state is SystemInitial || !isDataReady) {
+          return _buildStatusGridSkeleton(context);
         }
 
         double cpuPercent = 0;
@@ -562,13 +563,13 @@ class DashboardPage extends StatelessWidget {
           }
         }
 
-        // 加载中：骨架屏
+        // 加载中或数据未就绪：骨架屏
         if (state is SystemLoading || state is SystemInitial) {
           return _buildStorageSkeleton(context);
         }
 
         if (state is! SystemLoaded) {
-          return const SizedBox.shrink();
+          return _buildStorageSkeleton(context);
         }
 
         // 优先使用 Storage API 返回的卷容量数据
