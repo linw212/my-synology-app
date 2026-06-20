@@ -589,30 +589,43 @@ class SynologyApi {
   }
 
   Future<Map<String, dynamic>> listSharedFolders({
+    required String server,
     required String sid,
     int offset = 0,
     int limit = 50,
   }) async {
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: {
-        'api': 'SYNO.FileStation.List',
-        'version': '2',
-        'method': 'list_share',
-        '_sid': sid,
-        'offset': offset.toString(),
-        'limit': limit.toString(),
-      },
-    );
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.FileStation.List',
+      'version': '2',
+      'method': 'list_share',
+      '_sid': sid,
+      'offset': offset.toString(),
+      'limit': limit.toString(),
+      'additional': 'real_path,owner,time,perm',
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/entry.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
 
     if (response.data['success'] == true) {
       return response.data['data'];
     }
-
     throw Exception('获取共享文件夹列表失败');
   }
 
   Future<Map<String, dynamic>> listFiles({
+    required String server,
     required String sid,
     required String folderPath,
     int offset = 0,
@@ -620,7 +633,9 @@ class SynologyApi {
     String? sortBy,
     String? sortDirection,
   }) async {
-    final queryParams = {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = <String, String>{
       'api': 'SYNO.FileStation.List',
       'version': '2',
       'method': 'list',
@@ -628,20 +643,27 @@ class SynologyApi {
       'folder_path': folderPath,
       'offset': offset.toString(),
       'limit': limit.toString(),
+      'additional': 'size,time,perm,real_path',
     };
 
     if (sortBy != null) queryParams['sort_by'] = sortBy;
     if (sortDirection != null) queryParams['sort_direction'] = sortDirection;
 
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: queryParams,
-    );
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/entry.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
 
     if (response.data['success'] == true) {
       return response.data['data'];
     }
-
     throw Exception('获取文件列表失败');
   }
 

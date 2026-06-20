@@ -3,13 +3,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 
-import 'app/themes/app_theme.dart';
 import 'app/routes/app_router.dart';
 import 'core/api/synology_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
 import 'core/system/bloc/system_bloc.dart';
 import 'core/system/repositories/system_repository.dart';
+import 'core/file/bloc/file_bloc.dart';
+import 'core/file/repositories/file_repository.dart';
 import 'core/theme/bloc/theme_bloc.dart';
 import 'core/crypto/crypto_service.dart';
 import 'features/dashboard/pages/dashboard_page.dart';
@@ -76,14 +77,25 @@ class SynologyApp extends StatelessWidget {
                   final server = authRepo.server;
                   final sid = authRepo.sessionId;
                   if (server != null && sid != null) {
-                    return BlocProvider<SystemBloc>(
-                      create: (_) => SystemBloc(
-                        repository: SystemRepository(api),
-                        server: server,
-                        sid: sid,
+                    return MultiBlocProvider(
+                    providers: [
+                      BlocProvider<SystemBloc>(
+                        create: (_) => SystemBloc(
+                          repository: SystemRepository(api),
+                          server: server,
+                          sid: sid,
+                        ),
                       ),
-                      child: const MainShell(),
-                    );
+                      BlocProvider<FileBloc>(
+                        create: (_) => FileBloc(
+                          repository: FileRepository(api),
+                          server: server,
+                          sid: sid,
+                        ),
+                      ),
+                    ],
+                    child: const MainShell(),
+                  );
                   }
                   return const MainShell();
                 }
