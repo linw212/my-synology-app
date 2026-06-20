@@ -238,6 +238,52 @@ class AuthRepository {
     await _historyRepository.addHistory(updated);
   }
 
+  /// 静默重登录（SID 过期时调用）
+  /// 优先用 device_token，失败再用存储的密码
+  /// 成功返回 true，失败返回 false（需要用户手动登录）
+  Future<bool> refreshSession() async {
+    if (_server == null || _username == null) return false;
+
+    // 找到匹配的历史记录
+    final histories = _historyRepository.getHistory();
+    LoginHistory? match;
+    try {
+      match = histories.firstWhere(
+        (h) => h.server == _server && h.username == _username,
+      );
+    } catch (_) {
+      match = null;
+    }
+
+    // 方案1: 用 device_token 登录（跳过 OTP）
+    if (match != null && match.isTrustedDevice) {
+      try {
+        final result = await loginByDevice(match);
+        if (result.user != null) return true;
+      } catch (e) {
+        print('[AuthRepo] device_token 重登录失败: $e');
+      }
+    }
+
+    // 方案2: 用存储的密码登录
+    final password = match?.password ?? _password;
+    if (password != null && password.isNotEmpty) {
+      try {
+        final result = await login(
+          server: _server!,
+          username: _username!,
+          password: password,
+          displayServer: _displayServer,
+        );
+        if (!result.requiresOtp && result.user != null) return true;
+      } catch (e) {
+        print('[AuthRepo] 密码重登录失败: $e');
+      }
+    }
+
+    return false;
+  }
+
   Future<void> logout() async {
     if (_sessionId != null) {
       try {

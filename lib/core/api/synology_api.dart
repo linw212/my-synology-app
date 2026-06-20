@@ -621,7 +621,8 @@ class SynologyApi {
     if (response.data['success'] == true) {
       return response.data['data'];
     }
-    throw Exception('获取共享文件夹列表失败');
+    final errorCode = response.data['error']?['code'];
+    throw Exception('获取共享文件夹列表失败: $errorCode');
   }
 
   Future<Map<String, dynamic>> listFiles({
@@ -664,7 +665,8 @@ class SynologyApi {
     if (response.data['success'] == true) {
       return response.data['data'];
     }
-    throw Exception('获取文件列表失败');
+    final errorCode = response.data['error']?['code'];
+    throw Exception('获取文件列表失败: $errorCode');
   }
 
   Future<void> createFolder({

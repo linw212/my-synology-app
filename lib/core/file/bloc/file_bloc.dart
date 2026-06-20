@@ -76,6 +76,9 @@ class FileError extends FileState {
   FileError(this.message);
 }
 
+/// SID 过期，需要重新登录
+class FileSessionExpired extends FileState {}
+
 /// 路径导航条目
 class PathEntry {
   final String path;
@@ -120,6 +123,20 @@ class FileBloc extends Bloc<FileEvent, FileState> {
   String get server => _server;
   String get sid => _sid;
 
+  /// 从异常信息中解析 error code
+  /// 支持格式: "获取文件列表失败: 119" 或 JSON 中的 "code":119
+  int? _parseErrorCode(Object e) {
+    final str = e.toString();
+    // 匹配冒号后的纯数字
+    final match = RegExp(r':\s*(\d+)').firstMatch(str);
+    if (match != null) {
+      return int.tryParse(match.group(1)!);
+    }
+    return null;
+  }
+
+  bool _isSessionExpired(Object e) => _parseErrorCode(e) == 119;
+
   Future<void> _onLoadShares(
       FileLoadShares event, Emitter<FileState> emit) async {
     emit(FileLoading());
@@ -136,6 +153,10 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         total: result.total,
       ));
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        emit(FileSessionExpired());
+        return;
+      }
       emit(FileError('加载共享文件夹失败: $e'));
     }
   }
@@ -181,6 +202,10 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         hasMore: result.hasMore,
       ));
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        emit(FileSessionExpired());
+        return;
+      }
       emit(FileError('加载文件列表失败: $e'));
     }
   }
@@ -223,6 +248,10 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         hasMore: result.hasMore,
       ));
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        emit(FileSessionExpired());
+        return;
+      }
       emit(FileError('返回失败: $e'));
     }
   }
@@ -259,6 +288,10 @@ class FileBloc extends Bloc<FileEvent, FileState> {
           hasMore: result.hasMore,
         ));
       } catch (e) {
+        if (_isSessionExpired(e)) {
+          emit(FileSessionExpired());
+          return;
+        }
         emit(FileError('刷新失败: $e'));
       }
     }

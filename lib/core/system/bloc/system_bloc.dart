@@ -64,11 +64,14 @@ class SystemError extends SystemState {
   SystemError(this.message);
 }
 
+/// SID 过期，需要重新登录
+class SystemSessionExpired extends SystemState {}
+
 // ===== BLoC =====
 
 /// 群晖 API 权限错误码
 /// 105: 无权限访问
-/// 119: SID 无权限 / 会话失效
+/// 119: SID 无权限 / 会话失效（应触发重登录，不是显示无权限）
 const Set<int> kPermissionErrorCodes = {105, 119};
 
 class SystemBloc extends Bloc<SystemEvent, SystemState> {
@@ -111,10 +114,14 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
     return null;
   }
 
-  /// 判断异常是否表示"无权限"
+  /// 判断异常是否表示"SID 过期"（错误码 119）
+  bool _isSessionExpired(Object e) {
+    return _parseErrorCode(e) == 119;
+  }
+
+  /// 判断异常是否表示"无权限"（仅 105，不含 119）
   bool _isPermissionDenied(Object e) {
-    final code = _parseErrorCode(e);
-    return code != null && kPermissionErrorCodes.contains(code);
+    return _parseErrorCode(e) == 105;
   }
 
   void _startRefreshTimer() {
@@ -173,6 +180,12 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         emit(SystemLoaded(utilization: utilization));
       }
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        _refreshTimer?.cancel();
+        emit(SystemSessionExpired());
+        print('[SystemBloc] SID 过期，触发重登录');
+        return;
+      }
       if (_isPermissionDenied(e)) {
         _hasUtilPermission = false;
         _refreshTimer?.cancel();
@@ -208,6 +221,12 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         emit(SystemLoaded(storage: storage));
       }
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        _refreshTimer?.cancel();
+        emit(SystemSessionExpired());
+        print('[SystemBloc] SID 过期，触发重登录');
+        return;
+      }
       if (_isPermissionDenied(e)) {
         _hasStoragePermission = false;
         if (state is SystemLoaded) {
@@ -242,6 +261,12 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         sid: _sid,
       );
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        _refreshTimer?.cancel();
+        emit(SystemSessionExpired());
+        print('[SystemBloc] SID 过期（SystemInfo），触发重登录');
+        return;
+      }
       print('[SystemBloc] getSystemInfo error: $e');
     }
 
@@ -253,6 +278,12 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         ramSizeMB: info?.ramSize ?? 0,
       );
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        _refreshTimer?.cancel();
+        emit(SystemSessionExpired());
+        print('[SystemBloc] SID 过期（Utilization），触发重登录');
+        return;
+      }
       if (_isPermissionDenied(e)) {
         noPermission = true;
         _hasUtilPermission = false;
@@ -271,6 +302,12 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
       print('[SystemBloc] getStorageUsage: ${rawData.length} volumes');
       storage = rawData;
     } catch (e) {
+      if (_isSessionExpired(e)) {
+        _refreshTimer?.cancel();
+        emit(SystemSessionExpired());
+        print('[SystemBloc] SID 过期（Storage），触发重登录');
+        return;
+      }
       if (_isPermissionDenied(e)) {
         storageNoPermission = true;
         _hasStoragePermission = false;

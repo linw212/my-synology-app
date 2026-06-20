@@ -51,6 +51,12 @@ class AuthLogoutRequested extends AuthEvent {
   const AuthLogoutRequested();
 }
 
+/// SID 过期后静默重登录（不跳转登录页）
+/// 优先用 device_token，失败再用存储的密码
+class AuthRefreshSession extends AuthEvent {
+  const AuthRefreshSession();
+}
+
 // States
 abstract class AuthState {
   const AuthState();
@@ -93,6 +99,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthLoginByDeviceRequested>(_onLoginByDeviceRequested);
     on<AuthLogoutRequested>(_onLogoutRequested);
     on<AuthOtpVerified>(_onOtpVerified);
+    on<AuthRefreshSession>(_onRefreshSession);
   }
 
   void _onStarted(AuthStarted event, Emitter<AuthState> emit) async {
@@ -173,5 +180,28 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   void _onLogoutRequested(AuthLogoutRequested event, Emitter<AuthState> emit) async {
     await _authRepository.logout();
     emit(const Unauthenticated());
+  }
+
+  /// SID 过期后静默重登录
+  /// 不显示 loading（避免闪烁），成功后直接 emit Authenticated
+  /// 失败则 emit Unauthenticated 让用户手动登录
+  Future<void> _onRefreshSession(
+    AuthRefreshSession event,
+    Emitter<AuthState> emit,
+  ) async {
+    print('[AuthBloc] 尝试静默重登录...');
+    try {
+      final success = await _authRepository.refreshSession();
+      if (success && _authRepository.currentUser != null) {
+        print('[AuthBloc] 静默重登录成功');
+        emit(Authenticated(user: _authRepository.currentUser!));
+      } else {
+        print('[AuthBloc] 静默重登录失败，需要手动登录');
+        emit(const Unauthenticated());
+      }
+    } catch (e) {
+      print('[AuthBloc] 静默重登录异常: $e');
+      emit(const Unauthenticated());
+    }
   }
 }

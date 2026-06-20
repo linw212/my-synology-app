@@ -94,7 +94,22 @@ class SynologyApp extends StatelessWidget {
                         ),
                       ),
                     ],
-                    child: const MainShell(),
+                    child: BlocListener<SystemBloc, SystemState>(
+                      listenWhen: (prev, curr) => curr is SystemSessionExpired,
+                      listener: (context, _) {
+                        // SID 过期 → 静默重登录
+                        // 成功后 AuthBloc 会 emit 新的 Authenticated，
+                        // BlocBuilder 会重建 SystemBloc/FileBloc（拿到新 SID）
+                        context.read<AuthBloc>().add(const AuthRefreshSession());
+                      },
+                      child: BlocListener<FileBloc, FileState>(
+                        listenWhen: (prev, curr) => curr is FileSessionExpired,
+                        listener: (context, _) {
+                          context.read<AuthBloc>().add(const AuthRefreshSession());
+                        },
+                        child: const MainShell(),
+                      ),
+                    ),
                   );
                   }
                   return const MainShell();
