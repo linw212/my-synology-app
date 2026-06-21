@@ -778,4 +778,119 @@ class SynologyApi {
       throw Exception('创建下载任务失败');
     }
   }
+
+  // ===== 文件搜索接口 =====
+
+  /// 开始搜索文件
+  Future<Map<String, dynamic>> startSearch({
+    required String server,
+    required String sid,
+    required String folderPath,
+    required String pattern,
+    bool recursive = true,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '\$normalizedServer/webapi';
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Search',
+      'version': '2',
+      'method': 'start',
+      '_sid': sid,
+      'folder_path': folderPath,
+      'pattern': pattern,
+      'recursive': recursive.toString(),
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '\${Uri.encodeComponent(e.key)}=\${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '\$baseUrl/entry.cgi?\$queryString';
+      response = await _dio.get('\$_proxyUrl/?url=\${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      return response.data['data'];
+    }
+    final errorCode = response.data['error']?['code'];
+    throw Exception('开始搜索失败: \$errorCode');
+  }
+
+  /// 获取搜索结果
+  Future<Map<String, dynamic>> getSearchResults({
+    required String server,
+    required String sid,
+    required String taskId,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '\$normalizedServer/webapi';
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Search',
+      'version': '2',
+      'method': 'list',
+      '_sid': sid,
+      'taskid': taskId,
+      'offset': offset.toString(),
+      'limit': limit.toString(),
+      'additional': 'size,time,perm,real_path',
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '\${Uri.encodeComponent(e.key)}=\${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '\$baseUrl/entry.cgi?\$queryString';
+      response = await _dio.get('\$_proxyUrl/?url=\${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      return response.data['data'];
+    }
+    final errorCode = response.data['error']?['code'];
+    throw Exception('获取搜索结果失败: \$errorCode');
+  }
+
+  /// 停止搜索任务
+  Future<void> stopSearch({
+    required String server,
+    required String sid,
+    required String taskId,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '\$normalizedServer/webapi';
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Search',
+      'version': '2',
+      'method': 'stop',
+      '_sid': sid,
+      'taskid': taskId,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '\${Uri.encodeComponent(e.key)}=\${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '\$baseUrl/entry.cgi?\$queryString';
+      response = await _dio.get('\$_proxyUrl/?url=\${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] != true) {
+      final errorCode = response.data['error']?['code'];
+      throw Exception('停止搜索失败: \$errorCode');
+    }
+  }
 }

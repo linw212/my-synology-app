@@ -32,6 +32,28 @@ class FileChangeSort extends FileEvent {
 
 /// 加载更多（分页）
 class FileLoadMore extends FileEvent {}
+/// 开始搜索文件
+class FileSearchStart extends FileEvent {
+  final String keyword;
+  final String? folderPath;
+  FileSearchStart({required this.keyword, this.folderPath});
+}
+
+/// 获取搜索结果
+class FileSearchResults extends FileEvent {
+  final String taskId;
+  FileSearchResults({required this.taskId});
+}
+
+/// 停止搜索
+class FileSearchStop extends FileEvent {
+  final String taskId;
+  FileSearchStop({required this.taskId});
+}
+
+/// 清除搜索结果，返回文件列表
+class FileSearchClear extends FileEvent {}
+
 
 // ===== States =====
 
@@ -78,6 +100,26 @@ class FileError extends FileState {
 
 /// SID 过期，需要重新登录
 class FileSessionExpired extends FileState {}
+/// 搜索中
+class FileSearching extends FileState {}
+
+/// 搜索结果
+class FileSearchLoaded extends FileState {
+  final List<FileItem> files;
+  final int total;
+  final String taskId;
+  final String keyword;
+  final bool finished;
+
+  FileSearchLoaded({
+    required this.files,
+    required this.total,
+    required this.taskId,
+    required this.keyword,
+    this.finished = false,
+  });
+}
+
 
 /// 路径导航条目
 class PathEntry {
@@ -115,6 +157,10 @@ class FileBloc extends Bloc<FileEvent, FileState> {
     on<FileRefresh>(_onRefresh);
     on<FileChangeSort>(_onChangeSort);
     on<FileLoadMore>(_onLoadMore);
+    on<FileSearchStart>(_onSearchStart);
+    on<FileSearchResults>(_onSearchResults);
+    on<FileSearchStop>(_onSearchStop);
+    on<FileSearchClear>(_onSearchClear);
 
     // 启动后自动加载共享文件夹
     add(FileLoadShares());
@@ -338,4 +384,78 @@ class FileBloc extends Bloc<FileEvent, FileState> {
       _currentOffset -= _pageSize;
     }
   }
+
+
+  // ===== 搜索相关 =====
+
+  Future<void> _onSearchStart(
+      FileSearchStart event, Emitter<FileState> emit) async {
+    emit(FileSearching());
+    try {
+      final result = await _repository.searchFiles(
+        server: _server,
+        sid: _sid,
+        folderPath: event.folderPath ?? '/',
+        pattern: event.keyword,
+      );
+      
+      // 搜索任务已创建，等待结果
+      add(FileSearchResults(taskId: result.taskId));
+    } catch (e) {
+      if (_isSessionExpired(e)) {
+        emit(FileSessionExpired());
+        return;
+      }
+      emit(FileError('搜索失败: $e'));
+    }
+  }
+
+  Future<void> _onSearchResults(
+      FileSearchResults event, Emitter<FileState> emit) async {
+    try {
+      final result = await _repository.getSearchResults(
+        server: _server,
+        sid: _sid,
+        taskId: event.taskId,
+      );
+      
+      emit(FileSearchLoaded(
+        files: result.items,
+        total: result.total,
+        taskId: event.taskId,
+        keyword: '',
+        finished: true,
+      ));
+    } catch (e) {
+      if (_isSessionExpired(e)) {
+        emit(FileSessionExpired());
+        return;
+      }
+      emit(FileError('获取搜索结果失败: $e'));
+    }
+  }
+
+  Future<void> _onSearchStop(
+      FileSearchStop event, Emitter<FileState> emit) async {
+    try {
+      await _repository.stopSearch(
+        server: _server,
+        sid: _sid,
+        taskId: event.taskId,
+      );
+    } catch (e) {
+      // 忽略停止搜索的错误
+    }
+  }
+
+  Future<void> _onSearchClear(
+      FileSearchClear event, Emitter<FileState> emit) async {
+    // 清除搜索状态，返回文件列表
+    if (_currentPath != null) {
+      add(FileNavigateTo(path: _currentPath!, name: ''));
+    } else {
+      add(FileLoadShares());
+    }
+  }
+
 }

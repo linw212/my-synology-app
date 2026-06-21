@@ -112,6 +112,65 @@ class FileRepository {
       path: path,
     );
   }
+
+  /// 搜索文件
+  Future<FileSearchResult> searchFiles({
+    required String server,
+    required String sid,
+    required String folderPath,
+    required String pattern,
+    bool recursive = true,
+  }) async {
+    final data = await _api.startSearch(
+      server: server,
+      sid: sid,
+      folderPath: folderPath,
+      pattern: pattern,
+      recursive: recursive,
+    );
+    return FileSearchResult(
+      taskId: data['taskid'] as String,
+      hasNotIndexShare: data['has_not_index_share'] as bool? ?? false,
+    );
+  }
+
+  /// 获取搜索结果
+  Future<FileListResult<FileItem>> getSearchResults({
+    required String server,
+    required String sid,
+    required String taskId,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    final data = await _api.getSearchResults(
+      server: server,
+      sid: sid,
+      taskId: taskId,
+      offset: offset,
+      limit: limit,
+    );
+    final files = (data['files'] as List? ?? const [])
+        .map((m) => FileItem.fromMap(m as Map<String, dynamic>))
+        .toList();
+    return FileListResult(
+      items: files,
+      total: data['total'] as int? ?? files.length,
+      offset: data['offset'] as int? ?? 0,
+    );
+  }
+
+  /// 停止搜索任务
+  Future<void> stopSearch({
+    required String server,
+    required String sid,
+    required String taskId,
+  }) async {
+    await _api.stopSearch(
+      server: server,
+      sid: sid,
+      taskId: taskId,
+    );
+  }
 }
 
 /// 文件列表结果（含总数，用于分页）
@@ -127,4 +186,15 @@ class FileListResult<T> {
   });
 
   bool get hasMore => offset + items.length < total;
+}
+
+/// 文件搜索结果
+class FileSearchResult {
+  final String taskId;
+  final bool hasNotIndexShare;
+
+  const FileSearchResult({
+    required this.taskId,
+    this.hasNotIndexShare = false,
+  });
 }
