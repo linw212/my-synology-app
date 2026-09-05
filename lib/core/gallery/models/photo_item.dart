@@ -13,6 +13,10 @@ class PhotoItem {
   final String? type; // photo, video
   final String? videoDuration;
 
+  /// SYNO.Foto 缩略图缓存键，构造缩略图/原图 URL 时必带，
+  /// 缺失时 NAS 端可能拒绝返回图片
+  final String? cacheKey;
+
   const PhotoItem({
     required this.id,
     required this.path,
@@ -26,6 +30,7 @@ class PhotoItem {
     this.height,
     this.type,
     this.videoDuration,
+    this.cacheKey,
   });
 
   factory PhotoItem.fromMap(Map<String, dynamic> data) {
@@ -42,6 +47,7 @@ class PhotoItem {
       height: _parseInt(data['height']),
       type: data['type']?.toString(),
       videoDuration: data['video_duration']?.toString(),
+      cacheKey: data['cache_key']?.toString(),
     );
   }
 

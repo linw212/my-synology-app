@@ -815,7 +815,8 @@ class SynologyApi {
     required String sid,
     required String path,
   }) {
-    return '$server/webapi/entry.cgi?api=SYNO.FileStation.Download&version=2&method=download&_sid=$sid&path=$path';
+    // path 需 URL 编码，否则含空格/中文等特殊字符的路径会破坏请求
+    return '$server/webapi/entry.cgi?api=SYNO.FileStation.Download&version=2&method=download&_sid=$sid&path=${Uri.encodeComponent(path)}';
   }
 
   /// 上传文件到 NAS

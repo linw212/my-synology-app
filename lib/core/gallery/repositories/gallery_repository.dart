@@ -13,7 +13,7 @@ class GalleryRepository {
     required String sid,
     int offset = 0,
     int limit = 100,
-    String sortBy = 'date_taken',
+    String sortBy = 'takentime',
     String sortOrder = 'desc',
   }) async {
     final data = await _api.listPersonalPhotos(
@@ -31,6 +31,7 @@ class GalleryRepository {
       items: photos,
       total: data['total'] as int? ?? 0,
       offset: data['offset'] as int? ?? 0,
+      limit: data['limit'] as int? ?? 0,
     );
   }
 
@@ -79,6 +80,7 @@ class GalleryRepository {
       items: photos,
       total: data['total'] as int? ?? 0,
       offset: data['offset'] as int? ?? 0,
+      limit: data['limit'] as int? ?? 0,
     );
   }
 
@@ -104,6 +106,7 @@ class GalleryRepository {
       items: photos,
       total: data['total'] as int? ?? 0,
       offset: data['offset'] as int? ?? 0,
+      limit: data['limit'] as int? ?? 0,
     );
   }
 
@@ -113,12 +116,14 @@ class GalleryRepository {
     required String sid,
     required String photoId,
     String size = 'medium',
+    String? cacheKey,
   }) {
     return _api.getThumbnailUrl(
       server: server,
       sid: sid,
       photoId: photoId,
       size: size,
+      cacheKey: cacheKey,
     );
   }
 
@@ -127,11 +132,13 @@ class GalleryRepository {
     required String server,
     required String sid,
     required String photoId,
+    String? cacheKey,
   }) {
     return _api.getOriginalUrl(
       server: server,
       sid: sid,
       photoId: photoId,
+      cacheKey: cacheKey,
     );
   }
 }
@@ -142,11 +149,16 @@ class PhotoListResult<T> {
   final int total;
   final int offset;
 
+  /// 请求时的页大小。SYNO.Foto 不返回 total，满页时假定还有下一页
+  final int limit;
+
   const PhotoListResult({
     required this.items,
     required this.total,
     required this.offset,
+    this.limit = 0,
   });
 
-  bool get hasMore => offset + items.length < total;
+  bool get hasMore =>
+      limit > 0 ? items.length >= limit : offset + items.length < total;
 }

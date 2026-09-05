@@ -550,6 +550,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       sid: bloc.sid,
       photoId: photo.id,
       size: 'medium',
+      cacheKey: photo.cacheKey,
     );
 
     final isSelected = _selectedPhotoIds.contains(photo.id);
@@ -905,10 +906,11 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         builder: (context) => _PhotoViewerPage(
           photos: photos,
           initialIndex: initialIndex,
-          buildOriginalUrl: (photoId) => bloc.repository.getOriginalUrl(
+          buildOriginalUrl: (photo) => bloc.repository.getOriginalUrl(
             server: bloc.server,
             sid: bloc.sid,
-            photoId: photoId,
+            photoId: photo.id,
+            cacheKey: photo.cacheKey,
           ),
         ),
       ),
@@ -924,7 +926,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 class _PhotoViewerPage extends StatefulWidget {
   final List<PhotoItem> photos;
   final int initialIndex;
-  final String Function(String photoId) buildOriginalUrl;
+  final String Function(PhotoItem photo) buildOriginalUrl;
 
   const _PhotoViewerPage({
     required this.photos,
@@ -974,7 +976,7 @@ class _PhotoViewerPageState extends State<_PhotoViewerPage> {
     }
 
     final controller = VideoPlayerController.networkUrl(
-      Uri.parse(widget.buildOriginalUrl(photo.id)),
+      Uri.parse(widget.buildOriginalUrl(photo)),
     );
     _videoController = controller;
     try {
@@ -1030,7 +1032,7 @@ class _PhotoViewerPageState extends State<_PhotoViewerPage> {
               minScale: 0.5,
               maxScale: 4.0,
               child: SynoThumbnail(
-                thumbnailUrl: widget.buildOriginalUrl(photo.id),
+                thumbnailUrl: widget.buildOriginalUrl(photo),
                 fit: BoxFit.contain,
                 placeholder: const Center(
                   child: CircularProgressIndicator(color: Colors.white),
@@ -1102,7 +1104,7 @@ class _PhotoViewerPageState extends State<_PhotoViewerPage> {
 
   /// 共享当前照片：复制直链到剪贴板
   Future<void> _shareCurrentPhoto(BuildContext context) async {
-    final url = widget.buildOriginalUrl(_currentPhoto.id);
+    final url = widget.buildOriginalUrl(_currentPhoto);
     await Clipboard.setData(ClipboardData(text: url));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
