@@ -164,7 +164,7 @@ class AuthRepository {
     bool trustDevice = true,
   }) async {
     // device_name 用浏览器/客户端标识
-    final deviceName = 'MySynologyApp';
+    const deviceName = 'MySynologyApp';
 
     final result = await _api.verifyOtp(
       server: _server!,
@@ -277,7 +277,7 @@ class AuthRepository {
         );
         if (!result.requiresOtp && result.user != null) return true;
       } catch (e) {
-        print('[AuthRepo] 密码重登录失败: $e');
+        SafeLog.debug('[AuthRepo] 密码重登录失败: $e');
       }
     }
 

@@ -218,7 +218,7 @@ class SettingsPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -329,7 +329,7 @@ class SettingsPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -467,37 +467,30 @@ class SettingsPage extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('选择主题'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RadioListTile<ThemeMode>(
-              title: const Text('跟随系统'),
-              value: ThemeMode.system,
-              groupValue: context.read<ThemeBloc>().state.themeMode,
-              onChanged: (value) {
-                context.read<ThemeBloc>().add(ThemeChanged(value!));
-                Navigator.pop(context);
-              },
-            ),
-            RadioListTile<ThemeMode>(
-              title: const Text('浅色模式'),
-              value: ThemeMode.light,
-              groupValue: context.read<ThemeBloc>().state.themeMode,
-              onChanged: (value) {
-                context.read<ThemeBloc>().add(ThemeChanged(value!));
-                Navigator.pop(context);
-              },
-            ),
-            RadioListTile<ThemeMode>(
-              title: const Text('深色模式'),
-              value: ThemeMode.dark,
-              groupValue: context.read<ThemeBloc>().state.themeMode,
-              onChanged: (value) {
-                context.read<ThemeBloc>().add(ThemeChanged(value!));
-                Navigator.pop(context);
-              },
-            ),
-          ],
+        content: RadioGroup<ThemeMode>(
+          groupValue: context.read<ThemeBloc>().state.themeMode,
+          onChanged: (value) {
+            if (value == null) return;
+            context.read<ThemeBloc>().add(ThemeChanged(value));
+            Navigator.pop(context);
+          },
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<ThemeMode>(
+                title: Text('跟随系统'),
+                value: ThemeMode.system,
+              ),
+              RadioListTile<ThemeMode>(
+                title: Text('浅色模式'),
+                value: ThemeMode.light,
+              ),
+              RadioListTile<ThemeMode>(
+                title: Text('深色模式'),
+                value: ThemeMode.dark,
+              ),
+            ],
+          ),
         ),
       ),
     );

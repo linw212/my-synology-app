@@ -190,18 +190,18 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthRefreshSession event,
     Emitter<AuthState> emit,
   ) async {
-    print('[AuthBloc] 尝试静默重登录...');
+    SafeLog.debug('[AuthBloc] 尝试静默重登录...');
     try {
       final success = await _authRepository.refreshSession();
       if (success && _authRepository.currentUser != null) {
-        print('[AuthBloc] 静默重登录成功');
+        SafeLog.debug('[AuthBloc] 静默重登录成功');
         emit(Authenticated(user: _authRepository.currentUser!));
       } else {
-        print('[AuthBloc] 静默重登录失败，需要手动登录');
+        SafeLog.debug('[AuthBloc] 静默重登录失败，需要手动登录');
         emit(const Unauthenticated());
       }
     } catch (e) {
-      print('[AuthBloc] 静默重登录异常: $e');
+      SafeLog.debug('[AuthBloc] 静默重登录异常: $e');
       emit(const Unauthenticated());
     }
   }

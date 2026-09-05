@@ -166,7 +166,7 @@ class PerformancePage extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.storage, color: Colors.green),
+                const Icon(Icons.storage, color: Colors.green),
                 const SizedBox(width: 8),
                 Text(
                   '内存使用率',
@@ -221,7 +221,7 @@ class PerformancePage extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.wifi, color: Colors.blue),
+                const Icon(Icons.wifi, color: Colors.blue),
                 const SizedBox(width: 8),
                 Text(
                   '网络速度',
@@ -317,7 +317,7 @@ class PerformancePage extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: _getTempColor(temp).withOpacity(0.1),
+                    color: _getTempColor(temp).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
@@ -347,7 +347,7 @@ class PerformancePage extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.folder, color: Colors.orange),
+                const Icon(Icons.folder, color: Colors.orange),
                 const SizedBox(width: 8),
                 Text(
                   '存储空间',
@@ -461,7 +461,7 @@ class PerformancePage extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      '使用率: ${utilization}%',
+                      '使用率: $utilization%',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     const SizedBox(width: 12),

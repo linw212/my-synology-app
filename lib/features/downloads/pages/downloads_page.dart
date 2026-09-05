@@ -183,7 +183,7 @@ class DownloadsPage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
         color: isActive
-            ? const Color(0xFF2563EB).withOpacity(0.08)
+            ? const Color(0xFF2563EB).withValues(alpha: 0.08)
             : Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
@@ -285,7 +285,7 @@ class DownloadsPage extends StatelessWidget {
             Icon(
               Icons.download_done,
               size: 64,
-              color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.5),
+              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
             ),
             const SizedBox(height: 16),
             Text(
@@ -347,7 +347,7 @@ class DownloadsPage extends StatelessWidget {
         border: Border(
           bottom: BorderSide(
             color:
-                Theme.of(context).colorScheme.outlineVariant.withOpacity(0.5),
+                Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
         ),
       ),
@@ -358,7 +358,7 @@ class DownloadsPage extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: statusColor.withOpacity(0.1),
+              color: statusColor.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(statusIcon, color: statusColor, size: 18),

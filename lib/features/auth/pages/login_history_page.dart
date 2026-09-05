@@ -200,7 +200,7 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
               child: AbsorbPointer(
                 absorbing: true,
                 child: Container(
-                  color: Colors.white.withOpacity(0.85),
+                  color: Colors.white.withValues(alpha: 0.85),
                   child: const Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -341,7 +341,7 @@ class _HistoryTile extends StatelessWidget {
 
   /// 头像背景色：根据用户名 hash 选一个稳定颜色
   Color _avatarColor(String username) {
-    final colors = const [
+    const colors = [
       [Color(0xFF607D8B), Color(0xFF455A64)], // blue grey
       [Color(0xFF8D6E63), Color(0xFF5D4037)], // brown
       [Color(0xFF26A69A), Color(0xFF00897B)], // teal
@@ -412,7 +412,7 @@ class _HistoryTile extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 5, vertical: 1),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withOpacity(0.1),
+                              color: const Color(0xFF10B981).withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(3),
                             ),
                             child: const Text(

@@ -152,7 +152,7 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         emit(SystemLoaded(info: info));
       }
     } catch (e) {
-      print('[SystemBloc] getSystemInfo error: $e');
+      SafeLog.debug('[SystemBloc] getSystemInfo error: $e');
     }
   }
 
@@ -197,9 +197,9 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         } else {
           emit(SystemLoaded(noPermission: true));
         }
-        print('[SystemBloc] 无法访问 Utilization API ($e)，停止轮询');
+        SafeLog.debug('[SystemBloc] 无法访问 Utilization API ($e)，停止轮询');
       } else {
-        print('[SystemBloc] getSystemUtilization error: $e');
+        SafeLog.debug('[SystemBloc] getSystemUtilization error: $e');
       }
     }
   }
@@ -237,9 +237,9 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         } else {
           emit(SystemLoaded(storageNoPermission: true));
         }
-        print('[SystemBloc] 无法访问 Storage API ($e)');
+        SafeLog.debug('[SystemBloc] 无法访问 Storage API ($e)');
       } else {
-        print('[SystemBloc] getStorageUsage error: $e');
+        SafeLog.debug('[SystemBloc] getStorageUsage error: $e');
       }
     }
   }

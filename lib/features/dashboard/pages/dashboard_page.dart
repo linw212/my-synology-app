@@ -786,7 +786,7 @@ class DashboardPage extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                '检测到 $diskCount 块磁盘 · 平均 I/O ${avgUtil}%',
+                '检测到 $diskCount 块磁盘 · 平均 I/O $avgUtil%',
                 style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,

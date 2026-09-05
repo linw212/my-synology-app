@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import '../utils/safe_log.dart';
+
 class DioClient {
   static Dio createDio() {
     final dio = Dio(
@@ -22,7 +24,7 @@ class DioClient {
         responseBody: true,
         responseHeader: false,
         error: true,
-        logPrint: (obj) => print('[DIO] $obj'),
+        logPrint: (obj) => SafeLog.debug('[DIO] $obj'),
       ),
     );
 

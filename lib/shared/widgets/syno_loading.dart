@@ -81,7 +81,7 @@ class _SynoSkeletonState extends State<SynoSkeleton>
               end: Alignment.centerRight,
               colors: [
                 Theme.of(context).colorScheme.surfaceContainerHighest,
-                Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.5),
+                Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                 Theme.of(context).colorScheme.surfaceContainerHighest,
               ],
               stops: [

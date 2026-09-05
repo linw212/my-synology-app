@@ -348,10 +348,10 @@ class FilesPage extends StatelessWidget {
             onTap: () {
               context.read<FileBloc>().add(FileToggleMultiSelect());
             },
-            child: Row(
+            child: const Row(
               children: [
-                const Icon(Icons.close, size: 20),
-                const SizedBox(width: 8),
+                Icon(Icons.close, size: 20),
+                SizedBox(width: 8),
                 Text('取消', style: TextStyle(fontSize: 15)),
               ],
             ),
@@ -359,7 +359,7 @@ class FilesPage extends StatelessWidget {
           // 选中数量
           Text(
             '已选择 $selectedCount 项',
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
@@ -530,7 +530,7 @@ class FilesPage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircularProgressIndicator(),
+            const CircularProgressIndicator(),
             const SizedBox(height: 12),
             Text('正在上传: ${state.fileName}'),
             const SizedBox(height: 8),
@@ -1238,7 +1238,7 @@ class FilesPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<int>(
-                value: validDays,
+                initialValue: validDays,
                 decoration: const InputDecoration(
                   labelText: '有效期',
                   border: OutlineInputBorder(),
