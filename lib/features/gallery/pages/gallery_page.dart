@@ -20,7 +20,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    // 共享 tab 暂未实现（需 Photos 共享空间 API），待支持后再加回
+    _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(_onTabChanged);
   }
 
@@ -109,7 +110,6 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                   children: [
                     _buildPhotosTab(context, state),
                     _buildAlbumsTab(context, state),
-                    _buildSharedTab(context),
                   ],
                 ),
               ),
@@ -222,7 +222,6 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         tabs: const [
           Tab(text: '照片'),
           Tab(text: '相册'),
-          Tab(text: '共享'),
         ],
       ),
     );
@@ -704,9 +703,9 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           children: [
             Expanded(
               child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
                 ),
                 child: album.coverUrl != null
                     ? SynoThumbnail(
@@ -849,19 +848,6 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildSharedTab(BuildContext context) {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.share_outlined, size: 48),
-          SizedBox(height: 12),
-          Text('暂无共享照片'),
-        ],
-      ),
     );
   }
 
