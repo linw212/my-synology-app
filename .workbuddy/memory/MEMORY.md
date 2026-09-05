@@ -124,6 +124,40 @@ final deviceId = (data['device_id'] ?? data['did']) as String?;
 - 备选方案：markitdown（需网络安装）
 - 转换参数：-layout 保持原始布局
 
+### Web 浏览器自动化验证环境（webapp-testing / agent-browser）
+
+主人要求：每个功能开发完都要用浏览器真实访问验证。环境搭建有三个必踩的坑：
+
+#### 坑1：`flutter run -d web-server` 配普通浏览器 → 白屏
+- 现象：200、资源全加载、无报错，但 body 只有 `<script>`，无 `flutter-view`
+- 根因：dwds 需要 Dart Debug Chrome 扩展，agent-browser 自带 Chrome 没有 → 应用挂起
+- 解法：**静态构建 + 静态服务器**，绕开 dwds
+  ```bash
+  flutter build web --debug --dart-define=WEB_SEMANTICS=true
+  cd build/web && python3 -m http.server 8081
+  ```
+
+#### 坑2：CanvasKit 渲染 → DOM 无语义节点，snapshot 恒为空
+- 解法：`main()` 中 runApp 前 `SemanticsBinding.instance.ensureSemantics()`
+  （需 `import 'package:flutter/semantics.dart'`，material.dart 不导出）
+- 用 dart-define `WEB_SEMANTICS` 控制，默认关闭，不污染生产
+- 启用后生成 `<flt-semantics>`，snapshot 能读出文本与 ref，可 click / fill
+
+#### 坑3：headful 与 CLI 控制互斥
+- `open --headed` 的窗口与 CLI session 分离，CLI tab 停在 about:blank
+- → **无法「主人手动登录 + CLI 接管验证」**；需登录时只能 headless 预填凭据
+
+#### 常用命令
+- CORS 代理：`node proxy.js`（3001）；静态站点：python http.server（8081）
+- `agent-browser open <url>` → `snapshot` → `fill <ref> <text>` / `click <ref>`
+- debug 包首屏 25~40s，ref 取不到说明没加载完，多等再 snapshot
+
+#### 安全红线（已修复，勿回退）
+- 群晖 WebAPI 是 **GET 传参，URL 含明文密码**，禁止 `print` 完整 URL
+- 统一用 `lib/core/utils/safe_log.dart` 的 `SafeLog.debug()`
+- 掩码字段：passwd/password/otp_code/device_id/device_token/api_token/token/did/sid/secret
+- 支持 URL 参数、JSON、Dart 插值三种形态；release 包完全静默
+
 ### 文档特点
 - 大部分文档结构清晰，包含目录
 - API 文档详细，包含请求/响应格式
