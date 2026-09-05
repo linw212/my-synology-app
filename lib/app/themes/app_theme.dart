@@ -31,7 +31,7 @@ class SynoTheme {
   // ===== 阴影 =====
   static List<BoxShadow> get shadowSm => [
         BoxShadow(
-          color: Colors.black.withOpacity(0.05),
+          color: Colors.black.withValues(alpha: 0.05),
           blurRadius: 2,
           offset: const Offset(0, 1),
         ),
@@ -39,7 +39,7 @@ class SynoTheme {
 
   static List<BoxShadow> get shadowMd => [
         BoxShadow(
-          color: Colors.black.withOpacity(0.07),
+          color: Colors.black.withValues(alpha: 0.07),
           blurRadius: 6,
           offset: const Offset(0, 4),
         ),
@@ -47,7 +47,7 @@ class SynoTheme {
 
   static List<BoxShadow> get shadowLg => [
         BoxShadow(
-          color: Colors.black.withOpacity(0.1),
+          color: Colors.black.withValues(alpha: 0.1),
           blurRadius: 15,
           offset: const Offset(0, 10),
         ),
@@ -79,7 +79,7 @@ class SynoTheme {
       cardTheme: CardThemeData(
         color: SynoColors.lightCard,
         elevation: 2,
-        shadowColor: Colors.black.withOpacity(0.08),
+        shadowColor: Colors.black.withValues(alpha: 0.08),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
@@ -176,7 +176,7 @@ class SynoTheme {
       cardTheme: CardThemeData(
         color: SynoColors.darkCard,
         elevation: 4,
-        shadowColor: Colors.black.withOpacity(0.3),
+        shadowColor: Colors.black.withValues(alpha: 0.3),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
