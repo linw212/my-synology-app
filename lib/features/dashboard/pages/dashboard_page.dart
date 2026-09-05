@@ -113,7 +113,7 @@ class DashboardPage extends StatelessWidget {
                           Text(
                             server,
                             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.6),
+                              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -153,7 +153,7 @@ class DashboardPage extends StatelessWidget {
                 color: Theme.of(context).colorScheme.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: const Color(0xFFF59E0B).withOpacity(0.3),
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
                 ),
               ),
               child: Row(
@@ -203,7 +203,8 @@ class DashboardPage extends StatelessWidget {
         String netTx = '--';
         int temperature = 0;
 
-        if (state is SystemLoaded && state.utilization != null) {
+        // 注：此处 state 已被类型提升为 SystemLoaded（见上方 isDataReady 判断）
+        if (state.utilization != null) {
           final u = state.utilization!;
           cpuPercent = u.cpu.total;
           memUsed = u.memory.usedText;
@@ -214,7 +215,7 @@ class DashboardPage extends StatelessWidget {
         }
 
         // 温度从 SystemInfo 获取（不是 Utilization）
-        if (state is SystemLoaded && state.info != null) {
+        if (state.info != null) {
           temperature = state.info!.temperature;
         }
 
@@ -233,7 +234,7 @@ class DashboardPage extends StatelessWidget {
                 icon: Icons.memory,
                 label: 'CPU',
                 value: '${cpuPercent.toStringAsFixed(0)}%',
-                detail: state is SystemLoaded && state.info != null
+                detail: state.info != null
                     ? 'RAM ${state.info!.ramSizeText}'
                     : '加载中...',
                 color: const Color(0xFF2563EB),
@@ -298,7 +299,7 @@ class DashboardPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -312,7 +313,7 @@ class DashboardPage extends StatelessWidget {
             height: 40,
             decoration: BoxDecoration(
               color: Theme.of(context).brightness == Brightness.dark
-                  ? color.withOpacity(0.15)
+                  ? color.withValues(alpha: 0.15)
                   : bgColor,
               borderRadius: BorderRadius.circular(10),
             ),
@@ -410,7 +411,7 @@ class DashboardPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -449,7 +450,7 @@ class DashboardPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -502,7 +503,7 @@ class DashboardPage extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                  color: Colors.black.withValues(alpha: 0.04),
                   blurRadius: 12,
                   offset: const Offset(0, 2),
                 ),
@@ -553,7 +554,6 @@ class DashboardPage extends StatelessWidget {
 
         int totalUtilization = 0;
         int diskCount = 0;
-        String status = '正常';
         bool isWarning = false;
 
         if (state is SystemLoaded && state.utilization != null) {
@@ -595,7 +595,7 @@ class DashboardPage extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
+                  color: Colors.black.withValues(alpha: 0.08),
                   blurRadius: 20,
                   offset: const Offset(0, 4),
                 ),
@@ -723,8 +723,8 @@ class DashboardPage extends StatelessWidget {
         // 兜底：没有 storage 数据时，仅显示磁盘 IO 利用率（不再混 RAM 信息）
         final avgUtil = diskCount > 0 ? (totalUtilization / diskCount).round() : 0;
 
+        // 磁盘 IO 利用率过高时标记为警告状态（控制进度条/文字配色）
         if (avgUtil > 90) {
-          status = '即将满';
           isWarning = true;
         }
 
@@ -736,7 +736,7 @@ class DashboardPage extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withValues(alpha: 0.08),
                 blurRadius: 20,
                 offset: const Offset(0, 4),
               ),
@@ -820,7 +820,7 @@ class DashboardPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -896,14 +896,14 @@ class DashboardPage extends StatelessWidget {
           height: 48,
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [color, color.withOpacity(0.8)],
+              colors: [color, color.withValues(alpha: 0.8)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(14),
             boxShadow: [
               BoxShadow(
-                color: color.withOpacity(0.3),
+                color: color.withValues(alpha: 0.3),
                 blurRadius: 8,
                 offset: const Offset(0, 3),
               ),

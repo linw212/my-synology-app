@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../utils/safe_log.dart';
 import '../models/system_info.dart';
 import '../repositories/system_repository.dart';
 
@@ -31,6 +32,7 @@ class SystemLoaded extends SystemState {
   final SystemInfo? info;
   final SystemUtilization? utilization;
   final List<StorageVolume>? storage;  // 存储卷列表
+  final List<Map<String, dynamic>>? networkInterfaces; // 网络接口
   final bool storageNoPermission;       // 存储 API 是否无权限
   final bool noPermission;              // 当前用户无权访问性能数据
 
@@ -38,6 +40,7 @@ class SystemLoaded extends SystemState {
     this.info,
     this.utilization,
     this.storage,
+    this.networkInterfaces,
     this.storageNoPermission = false,
     this.noPermission = false,
   });
@@ -46,6 +49,7 @@ class SystemLoaded extends SystemState {
     SystemInfo? info,
     SystemUtilization? utilization,
     List<StorageVolume>? storage,
+    List<Map<String, dynamic>>? networkInterfaces,
     bool? storageNoPermission,
     bool? noPermission,
   }) {
@@ -53,6 +57,7 @@ class SystemLoaded extends SystemState {
       info: info ?? this.info,
       utilization: utilization ?? this.utilization,
       storage: storage ?? this.storage,
+      networkInterfaces: networkInterfaces ?? this.networkInterfaces,
       storageNoPermission: storageNoPermission ?? this.storageNoPermission,
       noPermission: noPermission ?? this.noPermission,
     );
@@ -97,9 +102,6 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
 
     // 启动后自动加载
     add(SystemRefresh());
-
-    // 每 5 秒自动刷新性能数据（仅在有权限时）
-    _startRefreshTimer();
   }
 
   /// 从异常信息中解析 error code
@@ -119,9 +121,10 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
     return _parseErrorCode(e) == 119;
   }
 
-  /// 判断异常是否表示"无权限"（仅 105，不含 119）
+  /// 判断异常是否表示"无权限"（105, 1006 等）
   bool _isPermissionDenied(Object e) {
-    return _parseErrorCode(e) == 105;
+    final code = _parseErrorCode(e);
+    return code == 105 || code == 1006;
   }
 
   void _startRefreshTimer() {
@@ -183,7 +186,7 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
       if (_isSessionExpired(e)) {
         _refreshTimer?.cancel();
         emit(SystemSessionExpired());
-        print('[SystemBloc] SID 过期，触发重登录');
+        SafeLog.debug('[SystemBloc] SID 过期，触发重登录');
         return;
       }
       if (_isPermissionDenied(e)) {
@@ -224,7 +227,7 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
       if (_isSessionExpired(e)) {
         _refreshTimer?.cancel();
         emit(SystemSessionExpired());
-        print('[SystemBloc] SID 过期，触发重登录');
+        SafeLog.debug('[SystemBloc] SID 过期，触发重登录');
         return;
       }
       if (_isPermissionDenied(e)) {
@@ -245,8 +248,6 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
     SystemRefresh event,
     Emitter<SystemState> emit,
   ) async {
-    emit(SystemLoading());
-
     // 分别加载，互不影响
     SystemInfo? info;
     SystemUtilization? utilization;
@@ -264,56 +265,51 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
       if (_isSessionExpired(e)) {
         _refreshTimer?.cancel();
         emit(SystemSessionExpired());
-        print('[SystemBloc] SID 过期（SystemInfo），触发重登录');
-        return;
-      }
-      print('[SystemBloc] getSystemInfo error: $e');
-    }
-
-    // 加载性能数据（可能需要管理员权限）
-    try {
-      utilization = await _repository.getSystemUtilization(
-        server: _server,
-        sid: _sid,
-        ramSizeMB: info?.ramSize ?? 0,
-      );
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        _refreshTimer?.cancel();
-        emit(SystemSessionExpired());
-        print('[SystemBloc] SID 过期（Utilization），触发重登录');
         return;
       }
       if (_isPermissionDenied(e)) {
         noPermission = true;
-        _hasUtilPermission = false;
-        print('[SystemBloc] 无法访问 Utilization API (${e})');
-      } else {
-        print('[SystemBloc] getSystemUtilization error: $e');
+      }
+    }
+
+    // 加载性能数据（可能需要管理员权限）
+    if (_hasUtilPermission && !noPermission) {
+      try {
+        utilization = await _repository.getSystemUtilization(
+          server: _server,
+          sid: _sid,
+          ramSizeMB: info?.ramSize ?? 0,
+        );
+      } catch (e) {
+        if (_isSessionExpired(e)) {
+          _refreshTimer?.cancel();
+          emit(SystemSessionExpired());
+          return;
+        }
+        if (_isPermissionDenied(e)) {
+          noPermission = true;
+          _hasUtilPermission = false;
+        }
       }
     }
 
     // 加载存储空间（卷容量）
-    try {
-      final rawData = await _repository.getStorageUsage(
-        server: _server,
-        sid: _sid,
-      );
-      print('[SystemBloc] getStorageUsage: ${rawData.length} volumes');
-      storage = rawData;
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        _refreshTimer?.cancel();
-        emit(SystemSessionExpired());
-        print('[SystemBloc] SID 过期（Storage），触发重登录');
-        return;
-      }
-      if (_isPermissionDenied(e)) {
-        storageNoPermission = true;
-        _hasStoragePermission = false;
-        print('[SystemBloc] 无法访问 Storage API (${e})');
-      } else {
-        print('[SystemBloc] getStorageUsage error: $e');
+    if (_hasStoragePermission) {
+      try {
+        storage = await _repository.getStorageUsage(
+          server: _server,
+          sid: _sid,
+        );
+      } catch (e) {
+        if (_isSessionExpired(e)) {
+          _refreshTimer?.cancel();
+          emit(SystemSessionExpired());
+          return;
+        }
+        if (_isPermissionDenied(e)) {
+          storageNoPermission = true;
+          _hasStoragePermission = false;
+        }
       }
     }
 
@@ -324,6 +320,9 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
       storageNoPermission: storageNoPermission,
       noPermission: noPermission,
     ));
+
+    // 首次加载完成后启动定时刷新
+    _startRefreshTimer();
   }
 
   @override

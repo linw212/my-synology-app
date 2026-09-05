@@ -1,512 +1,206 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/system/bloc/system_bloc.dart';
+import '../../../core/system/models/system_info.dart';
 
-class PerformancePage extends StatefulWidget {
+class PerformancePage extends StatelessWidget {
   final String initialTab;
 
   const PerformancePage({super.key, this.initialTab = 'cpu'});
 
   @override
-  State<PerformancePage> createState() => _PerformancePageState();
-}
-
-class _PerformancePageState extends State<PerformancePage> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    final initialIndex = _getTabIndex(widget.initialTab);
-    _tabController = TabController(length: 5, vsync: this, initialIndex: initialIndex);
-  }
-
-  int _getTabIndex(String tab) {
-    switch (tab) {
-      case 'cpu': return 0;
-      case 'memory': return 1;
-      case 'network': return 2;
-      case 'temp': return 3;
-      case 'disk': return 4;
-      default: return 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('系统性能'),
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabs: const [
-            Tab(text: 'CPU'),
-            Tab(text: '内存'),
-            Tab(text: '网络'),
-            Tab(text: '温度'),
-            Tab(text: '磁盘'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildCpuTab(),
-          _buildMemoryTab(),
-          _buildNetworkTab(),
-          _buildTemperatureTab(),
-          _buildDiskTab(),
-        ],
-      ),
+    return BlocBuilder<SystemBloc, SystemState>(
+      builder: (context, state) {
+        if (state is SystemLoading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (state is SystemLoaded) {
+          return _buildContent(context, state);
+        }
+
+        return const Center(child: Text('无数据'));
+      },
     );
   }
 
-  Widget _buildCpuTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildContent(BuildContext context, SystemLoaded state) {
+    return RefreshIndicator(
+      onRefresh: () async {
+        context.read<SystemBloc>().add(SystemRefresh());
+        await Future.delayed(const Duration(seconds: 1));
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
           // CPU 使用率
-          _buildUsageCard(
-            title: 'CPU 使用率',
-            value: 45,
-            unit: '%',
-            color: Colors.blue,
-            subtitle: 'Intel Celeron J4125 · 4核心 4线程 · 2.7 GHz',
-          ),
-          const SizedBox(height: 24),
-          
-          // 使用率曲线图
-          Text(
-            '使用率曲线图',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildChartPlaceholder(),
-          const SizedBox(height: 24),
-          
-          // 各核心使用率
-          Text(
-            '各核心使用率',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildCoreUsageItem('CPU 1', 78),
-          _buildCoreUsageItem('CPU 2', 42),
-          _buildCoreUsageItem('CPU 3', 55),
-          _buildCoreUsageItem('CPU 4', 30),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMemoryTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 内存使用率
-          _buildUsageCard(
-            title: '内存使用率',
-            value: 65,
-            unit: '%',
-            color: Colors.green,
-            subtitle: '8.2 GB / 12 GB',
-          ),
-          const SizedBox(height: 24),
-          
-          // 内存详情
-          Text(
-            '内存详情',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildInfoRow('总内存', '12 GB'),
-          _buildInfoRow('已使用', '8.2 GB'),
-          _buildInfoRow('可用', '3.8 GB'),
-          _buildInfoRow('缓存', '2.1 GB'),
-          const SizedBox(height: 24),
-          
-          // Swap 使用情况
-          Text(
-            'Swap 使用情况',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildInfoRow('总 Swap', '4 GB'),
-          _buildInfoRow('已使用', '0.5 GB'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNetworkTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 网络速度
-          Row(
-            children: [
-              Expanded(
-                child: _buildSpeedCard(
-                  '下载速度',
-                  '125 MB/s',
-                  Icons.arrow_downward,
-                  Colors.blue,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildSpeedCard(
-                  '上传速度',
-                  '45 MB/s',
-                  Icons.arrow_upward,
-                  Colors.green,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          
-          // 流量曲线图
-          Text(
-            '流量曲线图',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildChartPlaceholder(),
-          const SizedBox(height: 24),
-          
-          // 网络接口
-          Text(
-            '网络接口',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildNetworkInterface('eth0', '192.168.1.100', '1 Gbps'),
-          _buildNetworkInterface('eth1', '192.168.2.100', '1 Gbps'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTemperatureTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // CPU 温度
-          _buildTemperatureCard('CPU 温度', 42, Colors.green),
+          _buildCpuCard(context, state),
           const SizedBox(height: 16),
-          
-          // 硬盘温度
-          Text(
-            '硬盘温度',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildTemperatureCard('硬盘 1', 38, Colors.green),
-          _buildTemperatureCard('硬盘 2', 41, Colors.green),
-          const SizedBox(height: 24),
-          
-          // 温度曲线图
-          Text(
-            '温度曲线图',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildChartPlaceholder(),
+
+          // 内存使用率
+          _buildMemoryCard(context, state),
+          const SizedBox(height: 16),
+
+          // 网络速度
+          _buildNetworkCard(context, state),
+          const SizedBox(height: 16),
+
+          // 温度
+          if (state.info?.temperature != null && state.info!.temperature > 0) ...[
+            _buildTemperatureCard(context, state),
+            const SizedBox(height: 16),
+          ],
+
+          // 存储空间
+          if (state.storage != null && state.storage!.isNotEmpty) ...[
+            _buildStorageSection(context, state),
+            const SizedBox(height: 16),
+          ],
+
+          // 硬盘信息
+          if (state.utilization?.disks != null && state.utilization!.disks.isNotEmpty) ...[
+            _buildDisksSection(context, state),
+            const SizedBox(height: 16),
+          ],
+
+          // 网络接口
+          if (state.networkInterfaces != null && state.networkInterfaces!.isNotEmpty) ...[
+            _buildNetworkInterfacesSection(context, state),
+            const SizedBox(height: 16),
+          ],
+
+          // 无权限提示
+          if (state.noPermission) ...[
+            _buildNoPermissionCard(context),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildDiskTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 存储空间概览
-          _buildStorageOverview(),
-          const SizedBox(height: 24),
-          
-          // 存储空间详情
-          Text(
-            '存储空间详情',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildStorageItem('存储空间 1', 65, '4.59 TB / 6.98 TB'),
-          _buildStorageItem('存储空间 2', 55, '3.86 TB / 6.98 TB'),
-          const SizedBox(height: 24),
-          
-          // 硬盘列表
-          Text(
-            '硬盘列表',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          _buildDiskItem('硬盘 1', 'WD40EFRX', '4 TB', '良好'),
-          _buildDiskItem('硬盘 2', 'WD40EFRX', '4 TB', '良好'),
-        ],
-      ),
-    );
-  }
+  Widget _buildCpuCard(BuildContext context, SystemLoaded state) {
+    final cpu = state.utilization?.cpu;
+    final cpuPercent = cpu?.total ?? 0;
 
-  Widget _buildUsageCard({
-    required String title,
-    required int value,
-    required String unit,
-    required Color color,
-    required String subtitle,
-  }) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              children: [
+                Icon(Icons.memory, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'CPU 使用率',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Text(
-                  '$value$unit',
+                  '${cpuPercent.toStringAsFixed(1)}%',
                   style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    color: color,
+                    color: _getUsageColor(cpuPercent),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: LinearProgressIndicator(
-                    value: value / 100,
+                    value: cpuPercent / 100,
                     minHeight: 10,
                     borderRadius: BorderRadius.circular(5),
-                    color: color,
+                    color: _getUsageColor(cpuPercent),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildChartPlaceholder() {
-    return Container(
-      height: 200,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Center(
-        child: Text(
-          '图表区域',
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCoreUsageItem(String core, int usage) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 60,
-            child: Text(core),
-          ),
-          Expanded(
-            child: LinearProgressIndicator(
-              value: usage / 100,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 40,
-            child: Text(
-              '$usage%',
-              textAlign: TextAlign.right,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSpeedCard(String label, String speed, IconData icon, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 32),
-            const SizedBox(height: 8),
-            Text(
-              speed,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNetworkInterface(String name, String ip, String speed) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: const Icon(Icons.wifi),
-        title: Text(name),
-        subtitle: Text('$ip • $speed'),
-        trailing: Container(
-          width: 8,
-          height: 8,
-          decoration: const BoxDecoration(
-            color: Colors.green,
-            shape: BoxShape.circle,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTemperatureCard(String label, int temp, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Icon(Icons.thermostat, color: color, size: 32),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (cpu != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(label),
-                  Text(
-                    '$temp°C',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: color,
-                    ),
-                  ),
+                  _buildCpuDetail('用户', cpu.user),
+                  _buildCpuDetail('系统', cpu.system),
+                  _buildCpuDetail('空闲', 100 - cpu.total),
                 ],
               ),
-            ),
-            _buildTemperatureIndicator(temp),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTemperatureIndicator(int temp) {
-    Color color;
-    if (temp < 50) {
-      color = Colors.green;
-    } else if (temp < 70) {
-      color = Colors.orange;
-    } else {
-      color = Colors.red;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Text(
-        temp < 50 ? '正常' : temp < 70 ? '警告' : '危险',
-        style: TextStyle(color: color, fontWeight: FontWeight.bold),
-      ),
+  Widget _buildCpuDetail(String label, double value) {
+    return Column(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        Text(
+          '${value.toStringAsFixed(1)}%',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ],
     );
   }
 
-  Widget _buildStorageOverview() {
+  Widget _buildMemoryCard(BuildContext context, SystemLoaded state) {
+    final memory = state.utilization?.memory;
+    final memoryPercent = memory?.usagePercent ?? 0;
+    final totalGB = (memory?.totalReal ?? 0) / 1024;
+    final usedGB = (memory?.usedReal ?? 0) / 1024;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '存储空间概览',
-              style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              children: [
+                Icon(Icons.storage, color: Colors.green),
+                const SizedBox(width: 8),
+                Text(
+                  '内存使用率',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '8.45 TB / 13.96 TB',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                Text(
-                  '60%',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
+                  '${memoryPercent.toStringAsFixed(1)}%',
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                    color: _getUsageColor(memoryPercent),
                     fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: memoryPercent / 100,
+                    minHeight: 10,
+                    borderRadius: BorderRadius.circular(5),
+                    color: _getUsageColor(memoryPercent),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            LinearProgressIndicator(
-              value: 0.6,
-              minHeight: 10,
-              borderRadius: BorderRadius.circular(5),
+            Text(
+              '${usedGB.toStringAsFixed(1)} GB / ${totalGB.toStringAsFixed(1)} GB',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Colors.grey,
+              ),
             ),
           ],
         ),
@@ -514,37 +208,50 @@ class _PerformancePageState extends State<PerformancePage> with SingleTickerProv
     );
   }
 
-  Widget _buildStorageItem(String name, int percent, String size) {
+  Widget _buildNetworkCard(BuildContext context, SystemLoaded state) {
+    final network = state.utilization?.network;
+    final rxBytes = network?.rx ?? 0;
+    final txBytes = network?.tx ?? 0;
+
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(name),
+                Icon(Icons.wifi, color: Colors.blue),
+                const SizedBox(width: 8),
                 Text(
-                  '$percent%',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  '网络速度',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: percent / 100,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(3),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              size,
-              style: Theme.of(context).textTheme.bodySmall,
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildSpeedItem(
+                    context,
+                    '下载',
+                    _formatSpeed(rxBytes),
+                    Icons.arrow_downward,
+                    Colors.blue,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _buildSpeedItem(
+                    context,
+                    '上传',
+                    _formatSpeed(txBytes),
+                    Icons.arrow_upward,
+                    Colors.green,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -552,28 +259,385 @@ class _PerformancePageState extends State<PerformancePage> with SingleTickerProv
     );
   }
 
-  Widget _buildDiskItem(String name, String model, String size, String status) {
+  Widget _buildSpeedItem(
+    BuildContext context,
+    String label,
+    String speed,
+    IconData icon,
+    Color color,
+  ) {
+    return Column(
+      children: [
+        Icon(icon, color: color, size: 24),
+        const SizedBox(height: 4),
+        Text(
+          speed,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTemperatureCard(BuildContext context, SystemLoaded state) {
+    final temp = state.info?.temperature.toDouble() ?? 0;
+
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: const Icon(Icons.storage),
-        title: Text(name),
-        subtitle: Text('$model • $size'),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: Colors.green.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            status,
-            style: const TextStyle(
-              color: Colors.green,
-              fontSize: 12,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.thermostat, color: _getTempColor(temp)),
+                const SizedBox(width: 8),
+                Text(
+                  '温度',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
             ),
-          ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Text(
+                  '${temp.toStringAsFixed(0)}°C',
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                    color: _getTempColor(temp),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _getTempColor(temp).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    temp < 50 ? '正常' : temp < 70 ? '警告' : '危险',
+                    style: TextStyle(
+                      color: _getTempColor(temp),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  Widget _buildStorageSection(BuildContext context, SystemLoaded state) {
+    final volumes = state.storage!;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.folder, color: Colors.orange),
+                const SizedBox(width: 8),
+                Text(
+                  '存储空间',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...volumes.map((vol) => _buildVolumeItem(context, vol)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVolumeItem(BuildContext context, StorageVolume volume) {
+    final totalGB = volume.totalSize / (1024 * 1024 * 1024);
+    final usedGB = volume.usedSize / (1024 * 1024 * 1024);
+    final percent = volume.usedPercent;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(volume.id),
+              Text(
+                '${percent.toStringAsFixed(1)}%',
+                style: TextStyle(
+                  color: _getUsageColor(percent),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: percent / 100,
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(4),
+            color: _getUsageColor(percent),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${usedGB.toStringAsFixed(1)} GB / ${totalGB.toStringAsFixed(1)} GB',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDisksSection(BuildContext context, SystemLoaded state) {
+    final disks = state.utilization?.disks ?? [];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.storage, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  '硬盘信息',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...disks.map((disk) => _buildDiskItem(context, disk)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDiskItem(BuildContext context, dynamic disk) {
+    final displayName = disk.displayName.isNotEmpty ? disk.displayName : disk.device;
+    final utilization = disk.utilization;
+    final isHighUtilization = utilization > 80;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(128),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.storage,
+            color: isHighUtilization ? Colors.orange : Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  style: const TextStyle(fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Text(
+                      '使用率: ${utilization}%',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '读: ${disk.readAccess}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '写: ${disk.writeAccess}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 50,
+            child: LinearProgressIndicator(
+              value: utilization / 100,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(3),
+              color: _getUsageColor(utilization.toDouble()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetworkInterfacesSection(BuildContext context, SystemLoaded state) {
+    final interfaces = state.networkInterfaces ?? [];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.wifi, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  '网络接口',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...interfaces.map((iface) => _buildNetworkInterfaceItem(context, iface)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNetworkInterfaceItem(BuildContext context, Map<String, dynamic> iface) {
+    final name = iface['name']?.toString() ?? '';
+    final ip = iface['ip']?['ipv4']?['address']?.toString() ?? iface['ip']?.toString() ?? '';
+    final mac = iface['mac']?.toString() ?? '';
+    final speed = iface['speed'] ?? 0;
+    final isUp = iface['is_up'] == true || iface['up'] == true;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(128),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isUp ? Icons.wifi : Icons.wifi_off,
+            color: isUp ? Colors.green : Colors.grey,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isUp ? Colors.green.withAlpha(32) : Colors.grey.withAlpha(32),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        isUp ? '在线' : '离线',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: isUp ? Colors.green : Colors.grey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (ip.isNotEmpty)
+                  Text(
+                    'IP: $ip',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                if (mac.isNotEmpty)
+                  Text(
+                    'MAC: $mac',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                if (speed > 0)
+                  Text(
+                    '速率: $speed Mbps',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoPermissionCard(BuildContext context) {
+    return Card(
+      color: Theme.of(context).colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(
+              Icons.lock_outline,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                '当前账号无权访问性能数据，请使用管理员账号登录',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _getUsageColor(double percent) {
+    if (percent < 60) return Colors.green;
+    if (percent < 80) return Colors.orange;
+    return Colors.red;
+  }
+
+  Color _getTempColor(double temp) {
+    if (temp < 50) return Colors.green;
+    if (temp < 70) return Colors.orange;
+    return Colors.red;
+  }
+
+  String _formatSpeed(int bytes) {
+    if (bytes < 1024) return '$bytes B/s';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB/s';
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB/s';
   }
 }

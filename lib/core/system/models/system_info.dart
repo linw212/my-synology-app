@@ -310,3 +310,99 @@ class StorageVolume {
     return '${size.toStringAsFixed(size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[unitIndex]}';
   }
 }
+
+/// 硬盘详细信息
+class HardDiskInfo {
+  final String id;
+  final String model;
+  final int temperature;
+  final int sizeTotal;
+  final int sizeUsed;
+  final String status;
+  final String diskType;
+  final String firmware;
+  final int badSector;
+  final bool isHealthy;
+
+  HardDiskInfo({
+    required this.id,
+    required this.model,
+    this.temperature = 0,
+    this.sizeTotal = 0,
+    this.sizeUsed = 0,
+    this.status = '',
+    this.diskType = '',
+    this.firmware = '',
+    this.badSector = 0,
+    this.isHealthy = true,
+  });
+
+  factory HardDiskInfo.fromMap(Map<String, dynamic> data) {
+    final temp = data['temp'] ?? data['temperature'] ?? 0;
+    final sizeTotal = _parseSize(data['size_total'] ?? data['sizeTotal'] ?? 0);
+    final sizeUsed = _parseSize(data['size_used'] ?? data['sizeUsed'] ?? 0);
+    final status = data['status']?.toString() ?? '';
+    final isHealthy = status == 'normal' || status.isEmpty;
+
+    return HardDiskInfo(
+      id: data['id']?.toString() ?? data['disk']?.toString() ?? '',
+      model: data['model']?.toString() ?? data['display_name']?.toString() ?? '',
+      temperature: temp is int ? temp : int.tryParse(temp.toString()) ?? 0,
+      sizeTotal: sizeTotal,
+      sizeUsed: sizeUsed,
+      status: status,
+      diskType: data['diskType']?.toString() ?? data['type']?.toString() ?? '',
+      firmware: data['firmware']?.toString() ?? '',
+      badSector: data['bad_sector'] ?? 0,
+      isHealthy: isHealthy,
+    );
+  }
+
+  static int _parseSize(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? 0;
+    return 0;
+  }
+
+  double get usedPercent => sizeTotal > 0 ? (sizeUsed / sizeTotal) * 100 : 0;
+
+  String get temperatureText => '$temperature°C';
+
+  String get sizeText {
+    if (sizeTotal <= 0) return '';
+    return '${StorageVolume._formatSize(sizeUsed)} / ${StorageVolume._formatSize(sizeTotal)}';
+  }
+}
+
+/// 网络接口信息
+class NetworkInterface {
+  final String name;
+  final String ip;
+  final String mac;
+  final int speed;
+  final bool isUp;
+  final String type;
+
+  NetworkInterface({
+    required this.name,
+    this.ip = '',
+    this.mac = '',
+    this.speed = 0,
+    this.isUp = false,
+    this.type = '',
+  });
+
+  factory NetworkInterface.fromMap(Map<String, dynamic> data) {
+    return NetworkInterface(
+      name: data['name']?.toString() ?? '',
+      ip: data['ip']?['ipv4']?['address']?.toString() ?? data['ip']?.toString() ?? '',
+      mac: data['mac']?.toString() ?? '',
+      speed: data['speed'] ?? 0,
+      isUp: data['is_up'] == true || data['up'] == true,
+      type: data['type']?.toString() ?? '',
+    );
+  }
+
+  String get speedText => '$speed Mbps';
+}
