@@ -458,3 +458,7 @@ cython_debug/
 # PyPI configuration file
 .pypirc
 
+
+# Editor / OS / tooling
+.DS_Store
+.codegraph/
