@@ -20,6 +20,9 @@ dependencies:
   # 网络
   dio: ^5.4.0
 
+  # Web 平台 DOM 互操作（dart:html 的替代品）
+  web: ^1.1.1
+
   # 本地存储
   shared_preferences: ^2.2.2
   flutter_secure_storage: ^9.0.0

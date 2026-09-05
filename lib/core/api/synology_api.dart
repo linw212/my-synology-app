@@ -1,9 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
 
 import '../utils/safe_log.dart';
+import '../utils/web_hostname.dart';
 import 'json_transformer.dart';
 
 /// 当群晖要求 OTP 验证时抛出这个异常
@@ -33,11 +32,10 @@ class SynologyApi {
     return 'http://localhost:3001';
   }
 
-  // 通过 dart:html / dart:js 获取 web 端 hostname
+  // 通过 package:web（条件导出）获取 web 端 hostname
   static String _webHostname() {
     try {
-      // ignore: avoid_web_libraries_in_flutter
-      return (html.window.location.hostname ?? 'localhost');
+      return getBrowserHostname() ?? 'localhost';
     } catch (_) {
       return 'localhost';
     }
@@ -105,7 +103,7 @@ class SynologyApi {
 
     // 检查是否需要 OTP 验证
     final errorCode = response.data['error']?['code'];
-    print('[Login Response] errorCode: $errorCode, data: ${response.data}');
+    SafeLog.debug('[Login Response] errorCode: $errorCode, data: ${response.data}');
     
     if (errorCode == 403) {
       final errors = response.data['error']?['errors'];

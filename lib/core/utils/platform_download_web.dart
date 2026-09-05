@@ -1,5 +1,4 @@
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'package:web/web.dart' as web;
 
 /// Web 平台：通过 <a download> 触发浏览器下载
 ///
@@ -9,10 +8,11 @@ Future<String> triggerDownload({
   required String url,
   required String fileName,
 }) async {
-  final anchor = html.AnchorElement(href: url)
+  final anchor = web.HTMLAnchorElement()
+    ..href = url
     ..setAttribute('download', fileName)
     ..target = '_blank';
-  html.document.body?.append(anchor);
+  web.document.body?.appendChild(anchor);
   anchor.click();
   anchor.remove();
   return '浏览器下载已触发';

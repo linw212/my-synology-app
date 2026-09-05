@@ -6,19 +6,19 @@ import 'package:dio/dio.dart';
 ///
 /// 群晖部分接口（典型如 `DownloadStation/task.cgi`）返回的
 /// `Content-Type` 是 `text/plain` 而非 `application/json`。
-/// dio 的 [DefaultTransformer] 在遇到非 JSON 的 content-type 时不会解析，
+/// dio 的默认 Transformer 在遇到非 JSON 的 content-type 时不会解析，
 /// 导致 [Response.data] 仍然是 [String]，此时访问 `response.data['success']`
 /// 会抛出 `type 'String' is not a subtype of type 'Map'` / `'int'` 类型错误。
 ///
-/// 该 Transformer 在 [DefaultTransformer] 返回 [String] 时尝试 [jsonDecode]，
+/// 该 Transformer 在默认解析返回 [String] 时尝试 [jsonDecode]，
 /// 从而让所有接口（无论 content-type 如何）都能拿到结构化 Map。
-class JsonTransformer extends DefaultTransformer {
+class JsonTransformer extends BackgroundTransformer {
   @override
   Future<dynamic> transformResponse(
     RequestOptions options,
-    ResponseBody response,
+    ResponseBody responseBody,
   ) async {
-    final dynamic data = await super.transformResponse(options, response);
+    final dynamic data = await super.transformResponse(options, responseBody);
     if (data is String) {
       try {
         return const JsonDecoder().convert(data);
