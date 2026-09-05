@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../api/synology_api.dart';
+import '../../utils/safe_log.dart';
 import '../models/login_history.dart';
 import '../models/user.dart';
 import '../repositories/auth_repository.dart';
@@ -123,14 +124,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     } on OtpRequiredException catch (e) {
       // device_id 失效或被撤销 → 群晖返回 403 要求重新 OTP
       // 直接切到 OTP 输入页（用户体验上跟首次登录走 OTP 一样）
-      print('[AuthBloc] device_id 失效，需要重新 OTP');
+      SafeLog.debug('[AuthBloc] device_id 失效，需要重新 OTP');
       emit(AuthRequiresOtp(
         token: e.token,
         otpTypes: e.otpTypes,
       ));
     } catch (e) {
       // 其他错误（网络等）
-      print('[AuthBloc] device_token 登录失败: $e');
+      SafeLog.debug('[AuthBloc] device_token 登录失败: $e');
       emit(AuthError(
         message: '登录失败：${e.toString()}',
       ));

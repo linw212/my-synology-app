@@ -24,16 +24,8 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
   bool _useHttps = true; // 默认启用 HTTPS 安全访问
   bool _rememberPassword = true; // 默认勾选记住密码
-  bool _trustDevice = true; // 默认勾选：信任此设备
   String? _errorMessage;
   
-  // 用户原始输入的 server（用于保存到历史记录展示用）
-  // 如 "linw5214" → "linw5214.synology.me"，如 "nas.linw.site" 保持原样
-  String? _saveServerDisplay;
-  
-  // OTP 相关状态
-  bool _requiresOtp = false;
-  String? _otpToken;
   final _otpController = TextEditingController();
 
   @override
@@ -101,9 +93,6 @@ class _LoginPageState extends State<LoginPage> {
         fullServer = '$protocol://$raw.synology.me:$port';
         displayServer = '$raw.synology.me';
       }
-
-      // 保存到历史时用"展示用 server"（含 .synology.me 完整形式）
-      _saveServerDisplay = displayServer;
 
       context.read<AuthBloc>().add(
             AuthLoginRequested(

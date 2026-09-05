@@ -1,11 +1,9 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
-import 'dart:math';
 
 /// 加密服务 - 用于安全存储敏感数据（如密码）
 class CryptoService {
   static const String _keyPrefix = 'synology_';
-  static const String _encryptionKeyKey = 'encryption_key';
   // Web 平台加密前缀，标识这是加密后的数据
   // 旧版本数据无前缀，视为明文兼容
   static const String _webPrefix = 'ENC:';

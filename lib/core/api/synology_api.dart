@@ -3,6 +3,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:html' as html;
 
+import '../utils/safe_log.dart';
+import 'json_transformer.dart';
+
 /// 当群晖要求 OTP 验证时抛出这个异常
 /// 携带 token 和 otpTypes，让上层切到 OTP 输入页
 class OtpRequiredException implements Exception {
@@ -43,7 +46,6 @@ class SynologyApi {
   // 保存最近一次登录的账号密码，用于 OTP 验证
   String? _username;
   String? _password;
-  String? _lastServer; // device_token 失效时重试要用
 
   SynologyApi(this._dio);
 
@@ -58,7 +60,6 @@ class SynologyApi {
     // 保存账号密码，用于 OTP 验证
     _username = username;
     _password = password;
-    _lastServer = server;
 
     // 规范化 server URL：补全协议
     final normalizedServer = _normalizeServer(server);
@@ -87,7 +88,7 @@ class SynologyApi {
           .join('&');
       final fullUrl = '$baseUrl/auth.cgi?$queryString';
       
-      print('[CORS Proxy] $fullUrl');
+      SafeLog.debug('[CORS Proxy] $fullUrl');
       
       response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
@@ -110,7 +111,7 @@ class SynologyApi {
       final errors = response.data['error']?['errors'];
       if (errors != null && errors['types'] != null) {
         // 需要 OTP 验证
-        print('[Login OTP Required] token: ${errors['token']}');
+        SafeLog.debug('[Login OTP Required] token: ${errors['token']}');
         return {
           'requiresOtp': true,
           'token': errors['token'],
@@ -140,11 +141,6 @@ class SynologyApi {
     }
 
     final uri = Uri.parse(s);
-
-    // QuickConnect 域名（synology.me）必须加端口 5001
-    // 虽然 QuickConnect relay 会处理默认 443，但 DSM 7+ 已经要求显式带端口
-    // 历史账号里保存的 server 没有端口，规范化时需要补上
-    final isQuickConnect = uri.host.contains('synology.me');
 
     // 如果没端口，根据协议加默认端口
     if (!uri.hasPort) {
@@ -230,7 +226,6 @@ class SynologyApi {
     required String deviceName,
     bool enableDeviceToken = true,
   }) async {
-    _lastServer = server;
     final normalizedServer = _normalizeServer(server);
     // 构建完整的 API URL
     final baseUrl = '$normalizedServer/webapi';
@@ -263,7 +258,7 @@ class SynologyApi {
           .join('&');
       final fullUrl = '$baseUrl/auth.cgi?$queryString';
       
-      print('[CORS Proxy OTP] $fullUrl');
+      SafeLog.debug('[CORS Proxy OTP] $fullUrl');
       
       // 创建新的 Dio 实例，避免使用旧的 baseUrl
       final proxyDio = Dio(BaseOptions(
@@ -273,7 +268,7 @@ class SynologyApi {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-      ));
+      ))..transformer = JsonTransformer();
       
       response = await proxyDio.get(
         '$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}',
@@ -297,7 +292,7 @@ class SynologyApi {
       );
     }
 
-    print('[CORS Proxy OTP Response] ${response.data}');
+    SafeLog.debug('[CORS Proxy OTP Response] ${response.data}');
 
     if (response.data['success'] == true) {
       final data = response.data['data'] ?? {};
@@ -339,11 +334,10 @@ class SynologyApi {
   }) async {
     final normalizedServer = _normalizeServer(server);
     final baseUrl = '$normalizedServer/webapi';
-    // 保存账号密码 + server：万一 device_id 失效需要回退到 OTP 流程
-    // verifyOtp() 内部要用到 _username / _password / _lastServer
+    // 保存账号密码：万一 device_id 失效需要回退到 OTP 流程
+    // verifyOtp() 内部会用到 _username / _password
     _username = account;
     _password = password;
-    _lastServer = server;
     // 关键：device_id 字段让 DSM 把这次登录识别为"信任设备登录"
     // 群晖 API: 在 login 接口加 device_id，设备有效就直接 sid，否则报 OTP 错误
     // device_name 必须是人类可读字符串，不能跟 device_id 一样
@@ -368,14 +362,14 @@ class SynologyApi {
           .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/auth.cgi?$queryString';
-      print('[CORS Proxy loginByDevice] $fullUrl');
+      SafeLog.debug('[CORS Proxy loginByDevice] $fullUrl');
       response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
       _dio.options.baseUrl = baseUrl;
       response = await _dio.get('/auth.cgi', queryParameters: queryParams);
     }
 
-    print('[CORS Proxy loginByDevice Response] ${response.data}');
+    SafeLog.debug('[CORS Proxy loginByDevice Response] ${response.data}');
 
     if (response.data['success'] == true) {
       return {
@@ -522,7 +516,7 @@ class SynologyApi {
       }.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
       fullUrl = '$_proxyUrl/?url=${Uri.encodeComponent('${server ?? ''}/webapi/entry.cgi?$queryString')}';
       
-      final proxyDio = Dio();
+      final proxyDio = Dio()..transformer = JsonTransformer();
       final response = await proxyDio.get(fullUrl);
       
       if (response.data['success'] == true) {
@@ -586,6 +580,77 @@ class SynologyApi {
     }
     final errorCode = response.data['error']?['code'];
     throw Exception('获取存储空间失败: $errorCode');
+  }
+
+  /// 获取硬盘信息（温度、健康状态等）
+  /// API: SYNO.Storage.CGI.Storage, method=load_info
+  Future<List<Map<String, dynamic>>> getDiskInfo({
+    required String server,
+    required String sid,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.Storage.CGI.Storage',
+      'version': '1',
+      'method': 'load_info',
+      '_sid': sid,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/entry.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      final data = response.data['data'] as Map<String, dynamic>? ?? {};
+      final disks = (data['disks'] as List?) ?? const [];
+      return disks.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// 获取网络接口信息
+  /// API: SYNO.Core.Network, method=report, version=1
+  Future<List<Map<String, dynamic>>> getNetworkInterfaces({
+    required String server,
+    required String sid,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.Core.Network',
+      'version': '1',
+      'method': 'report',
+      '_sid': sid,
+      'type': 'all',
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/entry.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      final data = response.data['data'] as Map<String, dynamic>? ?? {};
+      final interfaces = (data['interface'] as List?) ?? const [];
+      return interfaces.cast<Map<String, dynamic>>();
+    }
+    return [];
   }
 
   Future<Map<String, dynamic>> listSharedFolders({
@@ -711,6 +776,33 @@ class SynologyApi {
     }
   }
 
+  /// 重命名文件或文件夹
+  Future<void> rename({
+    required String sid,
+    required String path,
+    required String newName,
+    bool searchTaskId = false,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Rename',
+      'version': '2',
+      'method': 'rename',
+      '_sid': sid,
+      'path': path,
+      'name': newName,
+      'search_taskid': searchTaskId.toString(),
+    };
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] != true) {
+      throw Exception('重命名失败: ${response.data['error']?['code']}');
+    }
+  }
+
   String getThumbnailUrl({
     required String server,
     required String sid,
@@ -728,24 +820,236 @@ class SynologyApi {
     return '$server/webapi/entry.cgi?api=SYNO.FileStation.Download&version=2&method=download&_sid=$sid&path=$path';
   }
 
-  // ===== Download Station 接口 =====
+  /// 上传文件到 NAS
+  /// API: SYNO.FileStation.Upload, method=upload
+  Future<void> upload({
+    required String server,
+    required String sid,
+    required String destFolderPath,
+    required String fileName,
+    required List<int> fileBytes,
+    bool overwrite = false,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
 
-  Future<Map<String, dynamic>> listDownloadTasks({
+    final formData = FormData.fromMap({
+      'api': 'SYNO.FileStation.Upload',
+      'version': '2',
+      'method': 'upload',
+      '_sid': sid,
+      'path': destFolderPath,
+      'overwrite': overwrite.toString(),
+      'file': MultipartFile.fromBytes(
+        fileBytes,
+        filename: fileName,
+      ),
+    });
+
+    Response response;
+    if (kIsWeb) {
+      // Web 平台需要通过代理上传
+      // 由于 multipart 上传比较复杂，这里简化处理
+      throw Exception('Web 平台暂不支持文件上传，请使用移动端');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.post(
+        '/entry.cgi',
+        data: formData,
+      );
+    }
+
+    if (response.data['success'] != true) {
+      throw Exception('上传失败: ${response.data['error']?['code']}');
+    }
+  }
+
+  // ===== 文件共享链接 =====
+
+  /// 创建文件共享链接
+  /// API: SYNO.FileStation.Sharing, method=create
+  Future<Map<String, dynamic>> createSharingLink({
+    required String sid,
+    required String path,
+    String? password,
+    int validDays = 0,
+    bool expiredDate = false,
+    String? date,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Sharing',
+      'version': '3',
+      'method': 'create',
+      '_sid': sid,
+      'path': path,
+    };
+
+    if (password != null && password.isNotEmpty) {
+      queryParams['password'] = password;
+    }
+    if (validDays > 0) {
+      queryParams['valid_days'] = validDays.toString();
+    }
+    if (expiredDate && date != null) {
+      queryParams['expired_date'] = 'true';
+      queryParams['date'] = date;
+    }
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] == true) {
+      return response.data['data'] ?? {};
+    }
+    throw Exception('创建共享链接失败: ${response.data['error']?['code']}');
+  }
+
+  /// 获取文件共享链接列表
+  /// API: SYNO.FileStation.Sharing, method=list
+  Future<Map<String, dynamic>> listSharingLinks({
     required String sid,
     int offset = 0,
     int limit = -1,
   }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Sharing',
+      'version': '3',
+      'method': 'list',
+      '_sid': sid,
+      'offset': offset.toString(),
+      'limit': limit.toString(),
+    };
+
     final response = await _dio.get(
-      '/DownloadStation/task.cgi',
-      queryParameters: {
-        'api': 'SYNO.DownloadStation.Task',
-        'version': '1',
-        'method': 'list',
-        '_sid': sid,
-        'offset': offset.toString(),
-        'limit': limit.toString(),
-      },
+      '/entry.cgi',
+      queryParameters: queryParams,
     );
+
+    if (response.data['success'] == true) {
+      return response.data['data'] ?? {};
+    }
+    throw Exception('获取共享链接列表失败: ${response.data['error']?['code']}');
+  }
+
+  /// 删除文件共享链接
+  /// API: SYNO.FileStation.Sharing, method=delete
+  Future<void> deleteSharingLink({
+    required String sid,
+    required String linkId,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Sharing',
+      'version': '3',
+      'method': 'delete',
+      '_sid': sid,
+      'id': linkId,
+    };
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] != true) {
+      throw Exception('删除共享链接失败: ${response.data['error']?['code']}');
+    }
+  }
+
+  /// 清除所有过期共享链接
+  /// API: SYNO.FileStation.Sharing, method=clear_invalid
+  Future<void> clearExpiredSharingLinks({
+    required String sid,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Sharing',
+      'version': '3',
+      'method': 'clear_invalid',
+      '_sid': sid,
+    };
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] != true) {
+      throw Exception('清除过期链接失败: ${response.data['error']?['code']}');
+    }
+  }
+
+  /// 编辑共享链接
+  /// API: SYNO.FileStation.Sharing, method=edit
+  Future<void> editSharingLink({
+    required String sid,
+    required String linkId,
+    String? password,
+    int? validDays,
+    bool? expiredDate,
+    String? date,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Sharing',
+      'version': '3',
+      'method': 'edit',
+      '_sid': sid,
+      'id': linkId,
+    };
+
+    if (password != null) {
+      queryParams['password'] = password;
+    }
+    if (validDays != null) {
+      queryParams['valid_days'] = validDays.toString();
+    }
+    if (expiredDate != null) {
+      queryParams['expired_date'] = expiredDate.toString();
+    }
+    if (date != null) {
+      queryParams['date'] = date;
+    }
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] != true) {
+      throw Exception('编辑共享链接失败: ${response.data['error']?['code']}');
+    }
+  }
+
+  // ===== Download Station 接口 =====
+
+  Future<Map<String, dynamic>> listDownloadTasks({
+    required String server,
+    required String sid,
+    int offset = 0,
+    int limit = -1,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.DownloadStation.Task',
+      'version': '1',
+      'method': 'list',
+      '_sid': sid,
+      'offset': offset.toString(),
+      'limit': limit.toString(),
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
 
     if (response.data['success'] == true) {
       return response.data['data'];
@@ -755,10 +1059,16 @@ class SynologyApi {
   }
 
   Future<void> createDownloadTask({
+    required String server,
     required String sid,
     required String uri,
     String? destination,
+    String? username,
+    String? password,
+    String? unzipPassword,
   }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
     final queryParams = {
       'api': 'SYNO.DownloadStation.Task',
       'version': '3',
@@ -767,16 +1077,207 @@ class SynologyApi {
       'uri': uri,
     };
 
-    if (destination != null) queryParams['destination'] = destination;
+    if (destination != null && destination.isNotEmpty) {
+      queryParams['destination'] = destination;
+    }
+    if (username != null && username.isNotEmpty) {
+      queryParams['username'] = username;
+    }
+    if (password != null && password.isNotEmpty) {
+      queryParams['password'] = password;
+    }
+    if (unzipPassword != null && unzipPassword.isNotEmpty) {
+      queryParams['unzip_password'] = unzipPassword;
+    }
 
-    final response = await _dio.get(
-      '/DownloadStation/task.cgi',
-      queryParameters: queryParams,
-    );
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
 
     if (response.data['success'] != true) {
       throw Exception('创建下载任务失败');
     }
+  }
+
+  /// 暂停下载任务
+  /// API: SYNO.DownloadStation.Task, method=pause
+  Future<void> pauseDownloadTask({
+    required String server,
+    required String sid,
+    required String taskId,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.DownloadStation.Task',
+      'version': '1',
+      'method': 'pause',
+      '_sid': sid,
+      'id': taskId,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] != true) {
+      throw Exception('暂停下载任务失败');
+    }
+  }
+
+  /// 继续下载任务
+  /// API: SYNO.DownloadStation.Task, method=resume
+  Future<void> resumeDownloadTask({
+    required String server,
+    required String sid,
+    required String taskId,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.DownloadStation.Task',
+      'version': '1',
+      'method': 'resume',
+      '_sid': sid,
+      'id': taskId,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] != true) {
+      throw Exception('继续下载任务失败');
+    }
+  }
+
+  /// 删除下载任务
+  /// API: SYNO.DownloadStation.Task, method=delete
+  Future<void> deleteDownloadTask({
+    required String server,
+    required String sid,
+    required String taskId,
+    bool deleteFile = false,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.DownloadStation.Task',
+      'version': '1',
+      'method': 'delete',
+      '_sid': sid,
+      'id': taskId,
+      'delete': deleteFile.toString(),
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] != true) {
+      throw Exception('删除下载任务失败');
+    }
+  }
+
+  /// 重试下载任务
+  /// API: SYNO.DownloadStation.Task, method=resume (重试)
+  Future<void> retryDownloadTask({
+    required String server,
+    required String sid,
+    required String taskId,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.DownloadStation.Task',
+      'version': '1',
+      'method': 'resume',
+      '_sid': sid,
+      'id': taskId,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] != true) {
+      throw Exception('重试下载任务失败');
+    }
+  }
+
+  /// 获取下载任务详细信息
+  /// API: SYNO.DownloadStation.Task, method=getinfo
+  Future<Map<String, dynamic>> getDownloadTaskInfo({
+    required String server,
+    required String sid,
+    required String taskId,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.DownloadStation.Task',
+      'version': '1',
+      'method': 'getinfo',
+      '_sid': sid,
+      'id': taskId,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/DownloadStation/task.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/DownloadStation/task.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      return response.data['data'] ?? {};
+    }
+    throw Exception('获取下载任务详情失败');
   }
 
   // ===== 文件搜索接口 =====
@@ -789,8 +1290,7 @@ class SynologyApi {
     required String pattern,
     bool recursive = true,
   }) async {
-    final normalizedServer = _normalizeServer(server);
-    final baseUrl = '\$normalizedServer/webapi';
+    final baseUrl = '${_normalizeServer(server)}/webapi';
     final queryParams = <String, String>{
       'api': 'SYNO.FileStation.Search',
       'version': '2',
@@ -803,11 +1303,10 @@ class SynologyApi {
 
     Response response;
     if (kIsWeb) {
-      final queryString = queryParams.entries
-          .map((e) => '\${Uri.encodeComponent(e.key)}=\${Uri.encodeComponent(e.value)}')
+      final query = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
-      final fullUrl = '\$baseUrl/entry.cgi?\$queryString';
-      response = await _dio.get('\$_proxyUrl/?url=\${Uri.encodeComponent(fullUrl)}');
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
     } else {
       _dio.options.baseUrl = baseUrl;
       response = await _dio.get('/entry.cgi', queryParameters: queryParams);
@@ -816,8 +1315,7 @@ class SynologyApi {
     if (response.data['success'] == true) {
       return response.data['data'];
     }
-    final errorCode = response.data['error']?['code'];
-    throw Exception('开始搜索失败: \$errorCode');
+    throw Exception('开始搜索失败: ${response.data['error']?['code']}');
   }
 
   /// 获取搜索结果
@@ -828,8 +1326,7 @@ class SynologyApi {
     int offset = 0,
     int limit = 50,
   }) async {
-    final normalizedServer = _normalizeServer(server);
-    final baseUrl = '\$normalizedServer/webapi';
+    final baseUrl = '${_normalizeServer(server)}/webapi';
     final queryParams = <String, String>{
       'api': 'SYNO.FileStation.Search',
       'version': '2',
@@ -843,11 +1340,10 @@ class SynologyApi {
 
     Response response;
     if (kIsWeb) {
-      final queryString = queryParams.entries
-          .map((e) => '\${Uri.encodeComponent(e.key)}=\${Uri.encodeComponent(e.value)}')
+      final query = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
-      final fullUrl = '\$baseUrl/entry.cgi?\$queryString';
-      response = await _dio.get('\$_proxyUrl/?url=\${Uri.encodeComponent(fullUrl)}');
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
     } else {
       _dio.options.baseUrl = baseUrl;
       response = await _dio.get('/entry.cgi', queryParameters: queryParams);
@@ -856,8 +1352,108 @@ class SynologyApi {
     if (response.data['success'] == true) {
       return response.data['data'];
     }
-    final errorCode = response.data['error']?['code'];
-    throw Exception('获取搜索结果失败: \$errorCode');
+    throw Exception('获取搜索结果失败: ${response.data['error']?['code']}');
+  }
+
+  /// 复制文件/文件夹
+  /// API: SYNO.FileStation.Copy, method=start
+  Future<String> copy({
+    required String sid,
+    required List<String> paths,
+    required String destFolder,
+    bool overwrite = false,
+    bool skip = false,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Copy',
+      'version': '2',
+      'method': 'start',
+      '_sid': sid,
+      'path': paths.join(','),
+      'dest_folder': destFolder,
+      'overwrite': overwrite.toString(),
+      'skip': skip.toString(),
+    };
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] == true) {
+      return response.data['data']?['task_id'] as String? ?? '';
+    }
+    throw Exception('复制失败: ${response.data['error']?['code']}');
+  }
+
+  /// 移动文件/文件夹
+  /// API: SYNO.FileStation.Move, method=start
+  Future<String> move({
+    required String sid,
+    required List<String> paths,
+    required String destFolder,
+    bool overwrite = false,
+    bool skip = false,
+  }) async {
+    final queryParams = <String, String>{
+      'api': 'SYNO.FileStation.Move',
+      'version': '2',
+      'method': 'start',
+      '_sid': sid,
+      'path': paths.join(','),
+      'dest_folder': destFolder,
+      'overwrite': overwrite.toString(),
+      'skip': skip.toString(),
+    };
+
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: queryParams,
+    );
+
+    if (response.data['success'] == true) {
+      return response.data['data']?['task_id'] as String? ?? '';
+    }
+    throw Exception('移动失败: ${response.data['error']?['code']}');
+  }
+
+  /// 获取后台任务状态
+  /// API: SYNO.FileStation.BackgroundTask, method=list
+  Future<List<Map<String, dynamic>>> getBackgroundTasks({
+    required String sid,
+  }) async {
+    final response = await _dio.get(
+      '/entry.cgi',
+      queryParameters: {
+        'api': 'SYNO.FileStation.BackgroundTask',
+        'version': '1',
+        'method': 'list',
+        '_sid': sid,
+      },
+    );
+
+    if (response.data['success'] == true) {
+      final tasks = response.data['data']?['tasks'] as List? ?? const [];
+      return tasks.cast<Map<String, dynamic>>();
+    }
+    return [];
+  }
+
+  /// 停止后台任务
+  Future<void> stopBackgroundTask({
+    required String sid,
+    required String taskId,
+  }) async {
+    await _dio.get(
+      '/entry.cgi',
+      queryParameters: {
+        'api': 'SYNO.FileStation.BackgroundTask',
+        'version': '1',
+        'method': 'stop',
+        '_sid': sid,
+        'taskid': taskId,
+      },
+    );
   }
 
   /// 停止搜索任务
@@ -866,8 +1462,7 @@ class SynologyApi {
     required String sid,
     required String taskId,
   }) async {
-    final normalizedServer = _normalizeServer(server);
-    final baseUrl = '\$normalizedServer/webapi';
+    final baseUrl = '${_normalizeServer(server)}/webapi';
     final queryParams = <String, String>{
       'api': 'SYNO.FileStation.Search',
       'version': '2',
@@ -878,19 +1473,17 @@ class SynologyApi {
 
     Response response;
     if (kIsWeb) {
-      final queryString = queryParams.entries
-          .map((e) => '\${Uri.encodeComponent(e.key)}=\${Uri.encodeComponent(e.value)}')
+      final query = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
-      final fullUrl = '\$baseUrl/entry.cgi?\$queryString';
-      response = await _dio.get('\$_proxyUrl/?url=\${Uri.encodeComponent(fullUrl)}');
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
     } else {
       _dio.options.baseUrl = baseUrl;
       response = await _dio.get('/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] != true) {
-      final errorCode = response.data['error']?['code'];
-      throw Exception('停止搜索失败: \$errorCode');
+      throw Exception('停止搜索失败: ${response.data['error']?['code']}');
     }
   }
 }

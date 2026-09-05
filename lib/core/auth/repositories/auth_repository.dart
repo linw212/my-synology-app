@@ -1,7 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api/synology_api.dart';
-import '../../crypto/crypto_service.dart';
+import '../../utils/safe_log.dart';
 import '../models/login_history.dart';
 import '../models/login_result.dart';
 import '../models/user.dart';
@@ -261,7 +261,7 @@ class AuthRepository {
         final result = await loginByDevice(match);
         if (result.user != null) return true;
       } catch (e) {
-        print('[AuthRepo] device_token 重登录失败: $e');
+        SafeLog.debug('[AuthRepo] device_token 重登录失败: $e');
       }
     }
 
