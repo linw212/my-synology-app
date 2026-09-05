@@ -85,6 +85,20 @@ class FileRepository {
     );
   }
 
+  /// 重命名文件/文件夹
+  Future<void> renameFile({
+    required String server,
+    required String sid,
+    required String path,
+    required String newName,
+  }) async {
+    await _api.rename(
+      sid: sid,
+      path: path,
+      newName: newName,
+    );
+  }
+
   /// 获取缩略图 URL（非代理，直接 NAS）
   String getThumbnailUrl({
     required String server,
@@ -156,6 +170,7 @@ class FileRepository {
       items: files,
       total: data['total'] as int? ?? files.length,
       offset: data['offset'] as int? ?? 0,
+      finished: data['finished'] as bool? ?? false,
     );
   }
 
@@ -171,6 +186,150 @@ class FileRepository {
       taskId: taskId,
     );
   }
+
+  /// 复制文件/文件夹
+  Future<String> copy({
+    required String sid,
+    required List<String> paths,
+    required String destFolder,
+    bool overwrite = false,
+    bool skip = false,
+  }) async {
+    return await _api.copy(
+      sid: sid,
+      paths: paths,
+      destFolder: destFolder,
+      overwrite: overwrite,
+      skip: skip,
+    );
+  }
+
+  /// 移动文件/文件夹
+  Future<String> move({
+    required String sid,
+    required List<String> paths,
+    required String destFolder,
+    bool overwrite = false,
+    bool skip = false,
+  }) async {
+    return await _api.move(
+      sid: sid,
+      paths: paths,
+      destFolder: destFolder,
+      overwrite: overwrite,
+      skip: skip,
+    );
+  }
+
+  /// 获取后台任务列表
+  Future<List<Map<String, dynamic>>> getBackgroundTasks({
+    required String sid,
+  }) async {
+    return await _api.getBackgroundTasks(sid: sid);
+  }
+
+  /// 停止后台任务
+  Future<void> stopBackgroundTask({
+    required String sid,
+    required String taskId,
+  }) async {
+    await _api.stopBackgroundTask(sid: sid, taskId: taskId);
+  }
+
+  /// 上传文件到 NAS
+  Future<void> upload({
+    required String server,
+    required String sid,
+    required String destFolderPath,
+    required String fileName,
+    required List<int> fileBytes,
+    bool overwrite = false,
+  }) async {
+    await _api.upload(
+      server: server,
+      sid: sid,
+      destFolderPath: destFolderPath,
+      fileName: fileName,
+      fileBytes: fileBytes,
+      overwrite: overwrite,
+    );
+  }
+
+  // ===== 文件共享链接 =====
+
+  /// 创建文件共享链接
+  Future<Map<String, dynamic>> createSharingLink({
+    required String sid,
+    required String path,
+    String? password,
+    int validDays = 0,
+    bool expiredDate = false,
+    String? date,
+  }) async {
+    return await _api.createSharingLink(
+      sid: sid,
+      path: path,
+      password: password,
+      validDays: validDays,
+      expiredDate: expiredDate,
+      date: date,
+    );
+  }
+
+  /// 获取共享链接列表
+  Future<FileListResult<SharingLink>> listSharingLinks({
+    required String sid,
+    int offset = 0,
+    int limit = -1,
+  }) async {
+    final data = await _api.listSharingLinks(
+      sid: sid,
+      offset: offset,
+      limit: limit,
+    );
+    final links = (data['links'] as List? ?? const [])
+        .map((m) => SharingLink.fromMap(m as Map<String, dynamic>))
+        .toList();
+    return FileListResult(
+      items: links,
+      total: data['total'] as int? ?? 0,
+      offset: data['offset'] as int? ?? 0,
+    );
+  }
+
+  /// 删除共享链接
+  Future<void> deleteSharingLink({
+    required String sid,
+    required String linkId,
+  }) async {
+    await _api.deleteSharingLink(sid: sid, linkId: linkId);
+  }
+
+  /// 清除过期共享链接
+  Future<void> clearExpiredSharingLinks({
+    required String sid,
+  }) async {
+    await _api.clearExpiredSharingLinks(sid: sid);
+  }
+
+  /// 编辑共享链接
+  Future<void> editSharingLink({
+    required String sid,
+    required String linkId,
+    String? password,
+    int? validDays,
+    bool? expiredDate,
+    String? date,
+  }) async {
+    await _api.editSharingLink(
+      sid: sid,
+      linkId: linkId,
+      password: password,
+      validDays: validDays,
+      expiredDate: expiredDate,
+      date: date,
+    );
+  }
 }
 
 /// 文件列表结果（含总数，用于分页）
@@ -178,11 +337,13 @@ class FileListResult<T> {
   final List<T> items;
   final int total;
   final int offset;
+  final bool finished;
 
   const FileListResult({
     required this.items,
     required this.total,
     required this.offset,
+    this.finished = false,
   });
 
   bool get hasMore => offset + items.length < total;

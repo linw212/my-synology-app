@@ -141,3 +141,49 @@ int? _parseInt(dynamic v) {
   if (v is String) return int.tryParse(v);
   return null;
 }
+
+/// 文件共享链接
+class SharingLink {
+  final String id;
+  final String path;
+  final String name;
+  final String? url;
+  final String? token;
+  final bool hasPassword;
+  final int? expireTime;
+  final bool isExpired;
+  final int? createTime;
+
+  const SharingLink({
+    required this.id,
+    required this.path,
+    required this.name,
+    this.url,
+    this.token,
+    this.hasPassword = false,
+    this.expireTime,
+    this.isExpired = false,
+    this.createTime,
+  });
+
+  factory SharingLink.fromMap(Map<String, dynamic> data) {
+    return SharingLink(
+      id: data['id']?.toString() ?? '',
+      path: data['path']?.toString() ?? '',
+      name: data['name']?.toString() ?? '',
+      url: data['url']?.toString(),
+      token: data['token']?.toString(),
+      hasPassword: data['has_password'] == true,
+      expireTime: _parseInt(data['expire_time']),
+      isExpired: data['is_expired'] == true,
+      createTime: _parseInt(data['create_time']),
+    );
+  }
+
+  bool get isPermanent => expireTime == 0;
+
+  DateTime? get expireDate =>
+      expireTime != null && expireTime! > 0
+          ? DateTime.fromMillisecondsSinceEpoch(expireTime! * 1000)
+          : null;
+}
