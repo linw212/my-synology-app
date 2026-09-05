@@ -1,17 +1,24 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app/routes/app_router.dart';
 import 'core/api/synology_api.dart';
+import 'core/api/json_transformer.dart';
+import 'core/utils/safe_log.dart';
+import 'core/api/synology_photos_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
 import 'core/system/bloc/system_bloc.dart';
 import 'core/system/repositories/system_repository.dart';
 import 'core/file/bloc/file_bloc.dart';
 import 'core/file/repositories/file_repository.dart';
+import 'core/gallery/bloc/gallery_bloc.dart';
+import 'core/gallery/repositories/gallery_repository.dart';
+import 'core/downloads/bloc/download_bloc.dart';
 import 'core/theme/bloc/theme_bloc.dart';
 import 'core/crypto/crypto_service.dart';
 import 'features/dashboard/pages/dashboard_page.dart';
@@ -21,8 +28,27 @@ import 'features/downloads/pages/downloads_page.dart';
 import 'features/settings/pages/settings_page.dart';
 import 'features/auth/pages/login_page.dart';
 
+/// 是否强制启用 Web 语义树（无障碍树）。
+///
+/// 背景：Flutter Web 默认用 CanvasKit 把整个 UI 绘制进单个 `<canvas>`，
+/// DOM 中没有任何可读节点，浏览器自动化工具（agent-browser 等）无法
+/// 获取界面结构，导致 snapshot 为空、无法按选择器点击。
+///
+/// 启用后会额外生成 `<flt-semantics>` DOM 树，使自动化工具能够读取
+/// 界面文本与元素位置，从而完成真实的 UI 验证。
+///
+/// 默认关闭，不影响生产包体积与渲染性能。
+/// 开启方式：flutter build web --dart-define=WEB_SEMANTICS=true
+const bool kEnableWebSemantics =
+    bool.fromEnvironment('WEB_SEMANTICS', defaultValue: false);
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 仅在自动化验证构建中启用语义树（详见 kEnableWebSemantics 注释）
+  if (kIsWeb && kEnableWebSemantics) {
+    SemanticsBinding.instance.ensureSemantics();
+  }
 
   // 加载环境变量
   await dotenv.load(fileName: ".env");
@@ -31,7 +57,7 @@ void main() async {
   await CryptoService.init();
   
   final prefs = await SharedPreferences.getInstance();
-  final dio = Dio();
+  final dio = createApiDio();
   final api = SynologyApi(dio);
   final authRepo = AuthRepository(api, prefs);
 
@@ -97,6 +123,22 @@ class SynologyApp extends StatelessWidget {
                           sid: sid,
                         ),
                       ),
+                      BlocProvider<DownloadBloc>(
+                        create: (_) => DownloadBloc(
+                          api: api,
+                          server: server,
+                          sid: sid,
+                        ),
+                      ),
+                      BlocProvider<GalleryBloc>(
+                        create: (_) => GalleryBloc(
+                          repository: GalleryRepository(
+                            SynologyPhotosApi(createApiDio()),
+                          ),
+                          server: server,
+                          sid: sid,
+                        ),
+                      ),
                     ],
                     child: BlocListener<SystemBloc, SystemState>(
                       listenWhen: (prev, curr) => curr is SystemSessionExpired,
@@ -111,7 +153,13 @@ class SynologyApp extends StatelessWidget {
                         listener: (context, _) {
                           context.read<AuthBloc>().add(const AuthRefreshSession());
                         },
-                        child: const MainShell(),
+                        child: BlocListener<DownloadBloc, DownloadState>(
+                          listenWhen: (prev, curr) => curr is DownloadSessionExpired,
+                          listener: (context, _) {
+                            context.read<AuthBloc>().add(const AuthRefreshSession());
+                          },
+                          child: const MainShell(),
+                        ),
                       ),
                     ),
                   );
@@ -172,6 +220,7 @@ class _MainShellState extends State<MainShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) {
+          SafeLog.debug('[MainShell] tab tapped: $index');
           setState(() {
             _currentIndex = index;
           });

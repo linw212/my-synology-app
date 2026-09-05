@@ -45,9 +45,21 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 解析请求 URL
-  const parsedUrl = url.parse(req.url, true);
-  let targetUrl = parsedUrl.query.url;
+  // 使用 WHATWG URL API 解析请求 URL（更安全，正确处理编码）
+  let targetUrl;
+  try {
+    const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+    targetUrl = reqUrl.searchParams.get('url');
+  } catch (e) {
+    // 回退到手动解析
+    const urlStr = req.url;
+    const queryStart = urlStr.indexOf('?');
+    if (queryStart >= 0) {
+      const queryString = urlStr.substring(queryStart + 1);
+      const params = new URLSearchParams(queryString);
+      targetUrl = params.get('url');
+    }
+  }
 
   if (!targetUrl) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -55,10 +67,18 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 确保 targetUrl 被正确解码（URLSearchParams 会自动解码）
   console.log(`[Proxy Target] ${targetUrl}`);
 
-  // 解析目标 URL
-  const targetParsed = url.parse(targetUrl);
+  // 使用 WHATWG URL API 解析目标 URL
+  let targetParsed;
+  try {
+    targetParsed = new URL(targetUrl);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid target URL', details: e.message }));
+    return;
+  }
   const isHttps = targetParsed.protocol === 'https:';
   const httpModule = isHttps ? https : http;
 
@@ -66,7 +86,7 @@ const server = http.createServer((req, res) => {
   const options = {
     hostname: targetParsed.hostname,
     port: targetParsed.port || (isHttps ? 443 : 80),
-    path: targetParsed.path,
+    path: targetParsed.pathname + targetParsed.search, // 保留查询参数（包括编码的 #）
     method: req.method,
     headers: {
       ...req.headers,

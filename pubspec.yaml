@@ -24,6 +24,15 @@ dependencies:
   shared_preferences: ^2.2.2
   flutter_secure_storage: ^9.0.0
 
+  # 文件路径（下载保存目录）
+  path_provider: ^2.1.2
+
+  # 媒体播放（图库视频播放）
+  video_player: ^2.8.2
+
+  # 生物识别（指纹/面容解锁）
+  local_auth: ^2.2.1
+
   # 环境变量
   flutter_dotenv: ^5.1.0
 
@@ -35,6 +44,7 @@ dependencies:
   # 工具
   intl: ^0.18.1
   equatable: ^2.0.5
+  file_picker: ^6.1.1
 
 dev_dependencies:
   flutter_test:
