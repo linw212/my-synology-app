@@ -15,7 +15,7 @@ class DashboardPage extends StatelessWidget {
         children: [
           // 顶部欢迎栏（用户信息）
           _buildWelcomeHeader(context),
-          
+
           // 系统性能卡片
           _buildStatusGrid(context),
           
@@ -143,50 +143,10 @@ class DashboardPage extends StatelessWidget {
         return prev.runtimeType != next.runtimeType;
       },
       builder: (context, state) {
-        // 权限不足时显示提示卡片（优先判断）
+        // 无权限：隐藏性能区（CPU/内存/网络/温度仅管理员可见），
+        // 不展示"需要管理员权限"提示
         if (state is SystemLoaded && state.noPermission) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline, color: Color(0xFFF59E0B), size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '性能数据需要管理员权限',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFFF59E0B),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '当前账号无权访问系统监控 API，请使用管理员账号登录查看',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
+          return const SizedBox.shrink();
         }
 
         // 数据未就绪：骨架屏（utilization 加载中）
@@ -493,86 +453,15 @@ class DashboardPage extends StatelessWidget {
         return prev.runtimeType != next.runtimeType;
       },
       builder: (context, state) {
-        // 权限不足时显示占位提示
-        if (state is SystemLoaded && state.noPermission) {
-          return Container(
-            margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.lock_outline,
-                    color: Color(0xFFF59E0B),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '存储空间需要管理员权限',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '请使用管理员账号登录查看存储空间使用情况',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        int totalUtilization = 0;
-        int diskCount = 0;
-        bool isWarning = false;
-
-        if (state is SystemLoaded && state.utilization != null) {
-          for (final disk in state.utilization!.disks) {
-            totalUtilization += disk.utilization;
-            diskCount++;
-          }
-        }
-
-        // 加载中或数据未就绪：骨架屏
+        // 加载中：骨架屏
         if (state is SystemLoading || state is SystemInitial) {
           return _buildStorageSkeleton(context);
         }
-
         if (state is! SystemLoaded) {
           return _buildStorageSkeleton(context);
         }
 
-        // 优先使用 Storage API 返回的卷容量数据
+        // 有卷数据（管理员走 Storage API；非管理员走 FileStation 兜底）
         final storageVolumes = state.storage;
         if (storageVolumes != null && storageVolumes.isNotEmpty) {
           // 累加所有卷的容量
@@ -720,13 +609,24 @@ class DashboardPage extends StatelessWidget {
           );
         }
 
-        // 兜底：没有 storage 数据时，仅显示磁盘 IO 利用率（不再混 RAM 信息）
+        // 无权限且兜底数据也不可用 → 隐藏卡片（不展示无意义的 0%）
+        if (state.noPermission || state.storageNoPermission) {
+          return const SizedBox.shrink();
+        }
+
+        // 兜底：有权限但没有 storage 数据时，仅显示磁盘 IO 利用率（不再混 RAM 信息）
+        int totalUtilization = 0;
+        int diskCount = 0;
+        if (state.utilization != null) {
+          for (final disk in state.utilization!.disks) {
+            totalUtilization += disk.utilization;
+            diskCount++;
+          }
+        }
         final avgUtil = diskCount > 0 ? (totalUtilization / diskCount).round() : 0;
 
         // 磁盘 IO 利用率过高时标记为警告状态（控制进度条/文字配色）
-        if (avgUtil > 90) {
-          isWarning = true;
-        }
+        final bool isWarning = avgUtil > 90;
 
         return Container(
           margin: const EdgeInsets.fromLTRB(20, 16, 20, 16),

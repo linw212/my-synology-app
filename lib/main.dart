@@ -108,6 +108,10 @@ class SynologyApp extends StatelessWidget {
                   final sid = authRepo.sessionId;
                   if (server != null && sid != null) {
                     return MultiBlocProvider(
+                    // 按 server+sid 加 key：SID 变化（静默重登录）时重建
+                    // bloc 以拿到新 SID；同 SID 的重复 Authenticated 事件
+                    // 不会重建，避免出现绑定了卡死实例的竞态
+                    key: ValueKey('shell-$server-$sid'),
                     providers: [
                       BlocProvider<SystemBloc>(
                         create: (_) => SystemBloc(

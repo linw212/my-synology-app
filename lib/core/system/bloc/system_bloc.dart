@@ -232,6 +232,28 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
       }
       if (_isPermissionDenied(e)) {
         _hasStoragePermission = false;
+        // Storage API 无权限 → FileStation 卷状态兜底（非管理员可用）
+        try {
+          final volumes = await _repository.getVolumeStatusViaFileStation(
+            server: _server,
+            sid: _sid,
+          );
+          if (volumes.isNotEmpty) {
+            if (state is SystemLoaded) {
+              emit((state as SystemLoaded).copyWith(
+                storage: volumes,
+                storageNoPermission: true,
+              ));
+            } else {
+              emit(SystemLoaded(storage: volumes, storageNoPermission: true));
+            }
+            SafeLog.debug('[SystemBloc] Storage API 无权限，已回退 FileStation 卷状态');
+            return;
+          }
+        } catch (fe) {
+          SafeLog.debug('[SystemBloc] FileStation 卷状态兜底失败: $fe');
+        }
+        // 兜底也不可用 → 标记无权限（首页隐藏该卡片）
         if (state is SystemLoaded) {
           emit((state as SystemLoaded).copyWith(storageNoPermission: true));
         } else {
@@ -309,7 +331,28 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
         if (_isPermissionDenied(e)) {
           storageNoPermission = true;
           _hasStoragePermission = false;
+          // Storage API 无权限 → FileStation 卷状态兜底（非管理员可用）
+          try {
+            final volumes = await _repository.getVolumeStatusViaFileStation(
+              server: _server,
+              sid: _sid,
+            );
+            if (volumes.isNotEmpty) {
+              storage = volumes;
+              SafeLog.debug('[SystemBloc] Storage API 无权限，已回退 FileStation 卷状态');
+            }
+          } catch (fe) {
+            SafeLog.debug('[SystemBloc] FileStation 卷状态兜底失败: $fe');
+          }
         }
+      }
+    } else {
+      // 此前已确认 Storage API 无权限：沿用上次兜底数据，
+      // 避免周期刷新 emit storage:null 把卡片数据清空
+      final previous = state is SystemLoaded ? state as SystemLoaded : null;
+      if (previous?.storage != null && previous!.storage!.isNotEmpty) {
+        storage = previous.storage;
+        storageNoPermission = true;
       }
     }
 

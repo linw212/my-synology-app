@@ -580,6 +580,47 @@ class SynologyApi {
     throw Exception('获取存储空间失败: $errorCode');
   }
 
+  /// 获取共享文件夹及其所在卷的容量状态
+  /// API: SYNO.FileStation.List, method=list_share, additional=["volume_status"]
+  ///
+  /// 非管理员账号可用（经真机验证），作为 SYNO.Storage.CGI.Storage
+  /// load_info 无权限时的兜底数据源。返回 shares 原始列表，
+  /// 每项的 additional.volume_status 含 totalspace / freespace（字节）。
+  Future<List<Map<String, dynamic>>> listSharesWithVolumeStatus({
+    required String server,
+    required String sid,
+  }) async {
+    final normalizedServer = _normalizeServer(server);
+    final baseUrl = '$normalizedServer/webapi';
+    final queryParams = {
+      'api': 'SYNO.FileStation.List',
+      'version': '2',
+      'method': 'list_share',
+      'additional': '["volume_status"]',
+      '_sid': sid,
+    };
+
+    Response response;
+    if (kIsWeb) {
+      final queryString = queryParams.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+      final fullUrl = '$baseUrl/entry.cgi?$queryString';
+      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+    } else {
+      _dio.options.baseUrl = baseUrl;
+      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+    }
+
+    if (response.data['success'] == true) {
+      final data = response.data['data'] as Map<String, dynamic>? ?? {};
+      final shares = (data['shares'] as List?) ?? const [];
+      return shares.cast<Map<String, dynamic>>();
+    }
+    final errorCode = response.data['error']?['code'];
+    throw Exception('获取共享文件夹卷状态失败: $errorCode');
+  }
+
   /// 获取硬盘信息（温度、健康状态等）
   /// API: SYNO.Storage.CGI.Storage, method=load_info
   Future<List<Map<String, dynamic>>> getDiskInfo({

@@ -36,4 +36,31 @@ class SystemRepository {
     final dataList = await _api.getStorageUsage(server: server, sid: sid);
     return dataList.map((m) => StorageVolume.fromMap(m)).toList();
   }
+
+  /// FileStation 卷状态兜底（非管理员账号可用）
+  ///
+  /// Storage API 无权限时，改从共享文件夹列表读取所在卷的容量。
+  /// 同一卷可能挂载多个共享文件夹，按 (total, free) 指纹去重。
+  Future<List<StorageVolume>> getVolumeStatusViaFileStation({
+    required String server,
+    required String sid,
+  }) async {
+    final shares = await _api.listSharesWithVolumeStatus(server: server, sid: sid);
+    final seen = <String>{};
+    final volumes = <StorageVolume>[];
+    for (final share in shares) {
+      final vs = ((share['additional'] as Map?)?['volume_status'] as Map?) ?? {};
+      final total = (vs['totalspace'] as num?)?.toInt() ?? 0;
+      final free = (vs['freespace'] as num?)?.toInt() ?? 0;
+      if (total <= 0) continue;
+      if (!seen.add('$total-$free')) continue;
+      volumes.add(StorageVolume(
+        name: '卷 ${volumes.length + 1}',
+        totalSize: total,
+        // 卷状态只提供剩余空间，已用 = 总量 - 剩余
+        usedSize: total - free,
+      ));
+    }
+    return volumes;
+  }
 }
