@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/auth/bloc/auth_bloc.dart';
+import '../../../core/system/bloc/system_bloc.dart';
 import '../../../core/theme/bloc/theme_bloc.dart';
 import '../../auth/pages/login_history_page.dart';
+import 'about_page.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -42,7 +44,12 @@ class SettingsPage extends StatelessWidget {
               items: [
                 _MenuItemData(Icons.palette, '主题', description: _getThemeText(context)),
                 _MenuItemData(Icons.language, '语言', description: '简体中文'),
-                _MenuItemData(Icons.info, '关于', description: '版本 1.0.0'),
+                _MenuItemData(
+                  Icons.info,
+                  '关于',
+                  description: '版本 1.0.0',
+                  onTap: _openAboutPage,
+                ),
               ],
             ),
             
@@ -83,6 +90,13 @@ class SettingsPage extends StatelessWidget {
           child: const LoginHistoryPage(),
         ),
       ),
+    );
+  }
+
+  void _openAboutPage(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AboutPage()),
     );
   }
 
@@ -210,6 +224,190 @@ class SettingsPage extends StatelessWidget {
   }
 
   Widget _buildStorageCard(BuildContext context) {
+    return BlocBuilder<SystemBloc, SystemState>(
+      buildWhen: (prev, next) {
+        if (prev is SystemLoaded && next is SystemLoaded) {
+          return prev.storage != next.storage;
+        }
+        return prev.runtimeType != next.runtimeType;
+      },
+      builder: (context, state) {
+        // 加载中：骨架屏
+        if (state is! SystemLoaded) {
+          return _buildStorageSkeleton(context);
+        }
+
+        final volumes = state.storage;
+        if (volumes == null || volumes.isEmpty) {
+          // 无数据（兜底也不可用）：隐藏卡片
+          return const SizedBox.shrink();
+        }
+
+        // 汇总所有卷
+        int totalAll = 0;
+        int usedAll = 0;
+        for (final v in volumes) {
+          totalAll += v.totalSize;
+          usedAll += v.usedSize;
+        }
+        final usedPercent =
+            totalAll > 0 ? ((usedAll / totalAll) * 100).round() : 0;
+        final isStorageWarn = usedPercent > 90;
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              // 标题行
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    '存储空间',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isStorageWarn
+                          ? const Color(0xFFFEE2E2)
+                          : const Color(0xFFD1FAE5),
+                      borderRadius: BorderRadius.circular(9999),
+                    ),
+                    child: Text(
+                      isStorageWarn ? '即将满' : '正常',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: isStorageWarn
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFF10B981),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // 容量信息
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: Text(
+                      volumes.first.usedSizeText,
+                      style: const TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '/ ${volumes.first.totalSizeText}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // 进度条
+              ClipRRect(
+                borderRadius: BorderRadius.circular(9999),
+                child: LinearProgressIndicator(
+                  value: usedPercent / 100.0,
+                  minHeight: 8,
+                  backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    isStorageWarn
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFF2563EB),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 详情
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '已使用 $usedPercent%',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    '可用 ${volumes.first.freeSizeText}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+
+              // 多卷时逐卷列出
+              if (volumes.length > 1) ...[
+                const SizedBox(height: 12),
+                ...volumes.map((v) => Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.storage_rounded,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            v.name,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${v.usedSizeText} / ${v.totalSizeText}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildStorageSkeleton(BuildContext context) {
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       padding: const EdgeInsets.all(20),
@@ -225,92 +423,24 @@ class SettingsPage extends StatelessWidget {
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 标题行
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                '存储空间',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(9999),
-                ),
-                child: const Text(
-                  '正常',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF2563EB),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          const Text('存储空间',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 16),
-          
-          // 容量信息
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              const Text(
-                '8.45 TB',
-                style: TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '/ 13.96 TB',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          
-          // 进度条
-          ClipRRect(
-            borderRadius: BorderRadius.circular(9999),
-            child: LinearProgressIndicator(
-              value: 0.6,
-              minHeight: 8,
-              backgroundColor: Theme.of(context).colorScheme.outlineVariant,
-              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
+          Container(
+            width: 140,
+            height: 32,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(8),
             ),
           ),
           const SizedBox(height: 16),
-          
-          // 详情
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '已使用 8.45 TB',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              Text(
-                '可用 5.51 TB',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+          LinearProgressIndicator(
+            value: null,
+            minHeight: 8,
+            backgroundColor: Theme.of(context).colorScheme.outlineVariant,
           ),
         ],
       ),

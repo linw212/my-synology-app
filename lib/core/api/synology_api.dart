@@ -888,9 +888,12 @@ class SynologyApi {
 
     Response response;
     if (kIsWeb) {
-      // Web 平台需要通过代理上传
-      // 由于 multipart 上传比较复杂，这里简化处理
-      throw Exception('Web 平台暂不支持文件上传，请使用移动端');
+      // Web 平台经 CORS 代理上传：代理对请求体是字节级管道透传，
+      // 浏览器端 dio 原生构造 multipart，二进制文件可完整送达
+      response = await _dio.post(
+        '$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi')}',
+        data: formData,
+      );
     } else {
       _dio.options.baseUrl = baseUrl;
       response = await _dio.post(

@@ -295,6 +295,9 @@ class StorageVolume {
   /// 已用容量文本
   String get usedSizeText => _formatSize(usedSize);
 
+  /// 可用容量文本
+  String get freeSizeText => _formatSize(totalSize - usedSize);
+
   /// 格式化字节数（B / KB / MB / GB / TB / PB）
   /// 注：群晖 DSM 用十进制（SI）单位，1 TB = 10^12 bytes = 1,000 GB
   /// 如果用二进制（1 TiB = 2^40 = 1,024^4），4TB 硬盘会显示成 3.64TB，和 DSM 对不上

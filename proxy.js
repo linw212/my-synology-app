@@ -113,20 +113,26 @@ const server = http.createServer((req, res) => {
     proxyRes.headers['access-control-allow-headers'] = '*';
     proxyRes.headers['access-control-allow-credentials'] = 'true';
 
-    // 收集响应体以便打印（仅对 JSON 比较短的响应）
-    let body = '';
-    proxyRes.on('data', (chunk) => {
-      body += chunk.toString();
-    });
-    proxyRes.on('end', () => {
-      // 打印响应体（限制长度避免日志爆炸）
-      const preview = body.length > 2000 ? body.substring(0, 2000) + '...[truncated]' : body;
-      console.log(`[Proxy Body] ${preview}`);
-      logToFile(`BODY ${body}`);
-
-      res.writeHead(proxyRes.statusCode, proxyRes.headers);
-      res.end(body);
-    });
+    // 二进制安全转发：直接管道透传（图片/文件下载必须保留原始字节，
+    // 之前按 UTF-8 字符串收发会损坏二进制内容）
+    const contentType = proxyRes.headers['content-type'] || '';
+    const isText = /json|text|html/i.test(contentType);
+    if (isText) {
+      // 文本响应才收集预览日志
+      let preview = '';
+      let total = 0;
+      proxyRes.on('data', (chunk) => {
+        total += chunk.length;
+        if (preview.length < 2000) preview += chunk.toString();
+      });
+      proxyRes.on('end', () => {
+        const shown = preview.length > 2000 ? preview.substring(0, 2000) + '...[truncated]' : preview;
+        console.log(`[Proxy Body] ${shown}`);
+        logToFile(`BODY ${shown}`);
+      });
+    }
+    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+    proxyRes.pipe(res);
   });
 
   proxyReq.on('error', (error) => {

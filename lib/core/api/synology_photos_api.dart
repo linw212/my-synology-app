@@ -71,6 +71,11 @@ class SynologyPhotosApi {
   }
 
   /// 相册内照片
+  ///
+  /// 契约：Browse.Item list + id=<albumId>（标量）+ maxVersion=7（n4s4/synology-api
+  /// 同款调用）。注意：该接口在部分 DSM 7.2 构建上对相册 id 的过滤表现不稳定
+  /// （同一请求可能返回全部照片或空列表），需真实相册数据进一步复核；
+  /// UI 对空列表已做优雅降级。
   Future<Map<String, dynamic>> listAlbumPhotos({
     required String server,
     required String sid,
@@ -78,10 +83,10 @@ class SynologyPhotosApi {
     int offset = 0,
     int limit = 100,
   }) async {
-    final data = await _get('SYNO.Foto.Browse.Item', 'list', 1, server, sid, {
+    final data = await _get('SYNO.Foto.Browse.Item', 'list', 7, server, sid, {
       'offset': '$offset',
       'limit': '$limit',
-      'album_id': '[$albumId]',
+      'id': albumId,
       'additional': '["thumbnail","resolution","orientation"]',
     });
     return _normalizeItems(data, server, sid, offset: offset, limit: limit);

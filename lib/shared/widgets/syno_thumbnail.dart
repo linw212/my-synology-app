@@ -6,8 +6,11 @@ import 'package:dio/dio.dart';
 /// 自动从 Synology File Station API 加载缩略图
 class SynoThumbnail extends StatefulWidget {
   final String thumbnailUrl;
-  final double width;
-  final double height;
+
+  /// 显式尺寸。null 时不约束（跟随父级约束或按图片固有尺寸 +
+  /// fit 缩放）——大图查看器依赖该行为展示原图
+  final double? width;
+  final double? height;
   final BoxFit fit;
   final Widget? placeholder;
   final Widget? errorWidget;
@@ -15,8 +18,8 @@ class SynoThumbnail extends StatefulWidget {
   const SynoThumbnail({
     super.key,
     required this.thumbnailUrl,
-    this.width = 48,
-    this.height = 48,
+    this.width,
+    this.height,
     this.fit = BoxFit.cover,
     this.placeholder,
     this.errorWidget,
@@ -124,8 +127,8 @@ class _SynoThumbnailState extends State<SynoThumbnail> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return widget.placeholder ?? SizedBox(
-        width: widget.width,
-        height: widget.height,
+        width: widget.width ?? 48,
+        height: widget.height ?? 48,
         child: const Center(
           child: SizedBox(
             width: 24,
@@ -138,8 +141,8 @@ class _SynoThumbnailState extends State<SynoThumbnail> {
 
     if (_hasError || _imageBytes == null) {
       return widget.errorWidget ?? SizedBox(
-        width: widget.width,
-        height: widget.height,
+        width: widget.width ?? 48,
+        height: widget.height ?? 48,
         child: const Icon(Icons.broken_image, size: 24),
       );
     }
@@ -151,8 +154,8 @@ class _SynoThumbnailState extends State<SynoThumbnail> {
       fit: widget.fit,
       errorBuilder: (context, error, stackTrace) {
         return widget.errorWidget ?? SizedBox(
-          width: widget.width,
-          height: widget.height,
+          width: widget.width ?? 48,
+          height: widget.height ?? 48,
           child: const Icon(Icons.broken_image, size: 24),
         );
       },
