@@ -892,6 +892,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
       FileCreateSharingLink event, Emitter<FileState> emit) async {
     try {
       final result = await _repository.createSharingLink(
+        server: _server,
         sid: _sid,
         path: event.path,
         password: event.password,
@@ -930,6 +931,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
       FileDeleteSharingLink event, Emitter<FileState> emit) async {
     try {
       await _repository.deleteSharingLink(
+        server: _server,
         sid: _sid,
         linkId: event.linkId,
       );

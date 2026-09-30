@@ -23,11 +23,12 @@ String _applyDotenvRules(String raw) {
   return v.replaceAll(RegExp(r'\$[a-zA-Z_][\w]*'), '');
 }
 
-Future<String?> _login(String server, String user, String pwd) async {
+Future<String?> _login(String server, String user, String pwd,
+    {String session = 'webui'}) async {
   try {
     final client = HttpClient()..badCertificateCallback = (c, h, p) => true;
     final qs =
-        'api=SYNO.API.Auth&version=3&method=login&account=${Uri.encodeComponent(user)}&passwd=${Uri.encodeComponent(pwd)}&session=webui&format=sid';
+        'api=SYNO.API.Auth&version=3&method=login&account=${Uri.encodeComponent(user)}&passwd=${Uri.encodeComponent(pwd)}&session=$session&format=sid';
     final resp = await client
         .getUrl(Uri.parse('https://$server:5001/webapi/auth.cgi?$qs'))
         .then((r) => r.close());
@@ -56,26 +57,11 @@ void main() {
   late String sid;
 
   setUpAll(() async {
-    // 1) 已有 SID 先验证有效性；2) 失效则自动重登录
-    final sidFile = File('/tmp/syno_sid.txt');
-    if (sidFile.existsSync()) {
-      final candidate = sidFile.readAsStringSync().trim();
-      try {
-        await api.listAlbums(server: server, sid: candidate);
-        sid = candidate;
-        return;
-      } catch (_) {
-        debugPrint('已有 SID 失效，重新登录');
-      }
-    }
-    // 复刻 dotenv：$VAR 替换为空
+    // 独立 session 登录，避免与其他测试互踢
     final pwd = _applyDotenvRules(env['DSM_PWD'] ?? '');
     final fresh = await _login(server, env['DSM_USER'] ?? '', pwd);
-    if (fresh == null) {
-      fail('无法获取有效 SID（登录失败），跳过真机测试');
-    }
+    if (fresh == null) fail('无法获取有效 SID（登录失败），跳过真机测试');
     sid = fresh;
-    sidFile.writeAsStringSync(sid);
   });
 
   test('照片列表：返回全部测试照片（含中文名）', () async {

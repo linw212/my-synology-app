@@ -67,6 +67,7 @@ class FileRepository {
     required String name,
   }) async {
     await _api.createFolder(
+      server: server,
       sid: sid,
       folderPath: parentPath,
       name: name,
@@ -78,10 +79,13 @@ class FileRepository {
     required String server,
     required String sid,
     required List<String> paths,
+    bool recursive = false,
   }) async {
     await _api.delete(
+      server: server,
       sid: sid,
       paths: paths.join(','),
+      recursive: recursive,
     );
   }
 
@@ -93,6 +97,7 @@ class FileRepository {
     required String newName,
   }) async {
     await _api.rename(
+      server: server,
       sid: sid,
       path: path,
       newName: newName,
@@ -259,6 +264,7 @@ class FileRepository {
 
   /// 创建文件共享链接
   Future<Map<String, dynamic>> createSharingLink({
+    required String server,
     required String sid,
     required String path,
     String? password,
@@ -267,6 +273,7 @@ class FileRepository {
     String? date,
   }) async {
     return await _api.createSharingLink(
+      server: server,
       sid: sid,
       path: path,
       password: password,
@@ -299,10 +306,15 @@ class FileRepository {
 
   /// 删除共享链接
   Future<void> deleteSharingLink({
+    required String server,
     required String sid,
     required String linkId,
   }) async {
-    await _api.deleteSharingLink(sid: sid, linkId: linkId);
+    await _api.deleteSharingLink(
+      server: server,
+      sid: sid,
+      linkId: linkId,
+    );
   }
 
   /// 清除过期共享链接

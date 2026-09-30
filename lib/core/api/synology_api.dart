@@ -777,12 +777,13 @@ class SynologyApi {
   }
 
   Future<void> createFolder({
+    required String server,
     required String sid,
     required String folderPath,
     required String name,
   }) async {
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: {
         'api': 'SYNO.FileStation.CreateFolder',
         'version': '2',
@@ -798,28 +799,34 @@ class SynologyApi {
     }
   }
 
+  /// 删除文件/文件夹
+  /// API: SYNO.FileStation.Delete, method=start
   Future<void> delete({
+    required String server,
     required String sid,
     required String paths,
+    bool recursive = false,
   }) async {
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: {
         'api': 'SYNO.FileStation.Delete',
         'version': '2',
         'method': 'start',
         '_sid': sid,
         'path': paths,
+        if (recursive) 'recursive': 'true',
       },
     );
 
     if (response.data['success'] != true) {
-      throw Exception('删除失败');
+      throw Exception('删除失败: ${response.data['error']?['code']}');
     }
   }
 
   /// 重命名文件或文件夹
   Future<void> rename({
+    required String server,
     required String sid,
     required String path,
     required String newName,
@@ -836,7 +843,7 @@ class SynologyApi {
     };
 
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: queryParams,
     );
 
@@ -938,6 +945,7 @@ class SynologyApi {
   /// 创建文件共享链接
   /// API: SYNO.FileStation.Sharing, method=create
   Future<Map<String, dynamic>> createSharingLink({
+    required String server,
     required String sid,
     required String path,
     String? password,
@@ -965,7 +973,7 @@ class SynologyApi {
     }
 
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: queryParams,
     );
 
@@ -1005,6 +1013,7 @@ class SynologyApi {
   /// 删除文件共享链接
   /// API: SYNO.FileStation.Sharing, method=delete
   Future<void> deleteSharingLink({
+    required String server,
     required String sid,
     required String linkId,
   }) async {
@@ -1017,7 +1026,7 @@ class SynologyApi {
     };
 
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: queryParams,
     );
 

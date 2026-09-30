@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import '../utils/web_hostname.dart';
 
 /// 强制解析 JSON 的 Transformer。
 ///
@@ -33,7 +36,7 @@ class JsonTransformer extends BackgroundTransformer {
 
 /// 创建统一配置（含 [JsonTransformer]）的 Dio 实例，供所有 API 客户端使用。
 Dio createApiDio() {
-  return Dio(
+  final dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 30),
@@ -43,4 +46,32 @@ Dio createApiDio() {
       },
     ),
   )..transformer = JsonTransformer();
+
+  if (kIsWeb) {
+    dio.interceptors.add(WebProxyInterceptor());
+  }
+  return dio;
+}
+
+/// Web 端统一 CORS 代理拦截器。
+///
+/// 部分早期方法直接用相对路径请求（如 `_dio.get('/entry.cgi')`），
+/// 浏览器会因跨域失败。此拦截器把所有未走代理的请求统一改写为
+/// `proxy/?url=<完整目标>`；已是代理地址的请求原样放行，避免二次包装。
+class WebProxyInterceptor extends Interceptor {
+  static bool _isProxyUri(Uri uri) =>
+      uri.port == 3001 && (uri.host == 'localhost' || uri.host == '127.0.0.1');
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (!_isProxyUri(options.uri)) {
+      final proxied =
+          'http://${getBrowserHostname() ?? 'localhost'}:3001/?url=${Uri.encodeComponent(options.uri.toString())}';
+      options
+        ..baseUrl = ''
+        ..path = proxied
+        ..queryParameters = {};
+    }
+    handler.next(options);
+  }
 }
