@@ -1,3 +1,4 @@
+import '../../api/synology_api.dart';
 import '../../api/synology_photos_api.dart';
 import '../models/photo_item.dart';
 
@@ -5,7 +6,11 @@ import '../models/photo_item.dart';
 class GalleryRepository {
   final SynologyPhotosApi _api;
 
-  GalleryRepository(this._api);
+  /// FileStation 客户端：照片上传走 FileStation（传入 /home/Photos
+  /// 后由 Synology Photos 自动索引），null 时上传功能不可用
+  final SynologyApi? _fileApi;
+
+  GalleryRepository(this._api, [this._fileApi]);
 
   /// 获取个人空间照片列表
   Future<PhotoListResult<PhotoItem>> listPersonalPhotos({
@@ -140,6 +145,36 @@ class GalleryRepository {
       photoId: photoId,
       cacheKey: cacheKey,
     );
+  }
+
+  /// 上传照片到个人空间（经 FileStation 写入 /home/Photos，Photos 自动索引）
+  /// 返回 true 表示仓库具备上传能力且上传成功
+  Future<bool> uploadPhoto({
+    required String server,
+    required String sid,
+    required String fileName,
+    required List<int> fileBytes,
+  }) async {
+    final fileApi = _fileApi;
+    if (fileApi == null) return false;
+    await fileApi.upload(
+      server: server,
+      sid: sid,
+      destFolderPath: '/home/Photos',
+      fileName: fileName,
+      fileBytes: fileBytes,
+      overwrite: true,
+    );
+    return true;
+  }
+
+  /// 删除照片/视频
+  Future<void> deletePhoto({
+    required String server,
+    required String sid,
+    required String photoId,
+  }) {
+    return _api.deletePhoto(server: server, sid: sid, photoId: photoId);
   }
 }
 

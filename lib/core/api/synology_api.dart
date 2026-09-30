@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -862,6 +865,11 @@ class SynologyApi {
 
   /// 上传文件到 NAS
   /// API: SYNO.FileStation.Upload, method=upload
+  ///
+  /// 认证/接口参数必须放 query string（_sid 在 multipart 表单里会被
+  /// NAS 忽略并返回 119）。multipart 体手工构造（dio FormData 的
+  /// boundary 形态在该 NAS 上返回 407，手工格式经真机验证可用）。
+  /// FileStation 的 path 值需要字面双引号包裹（DSM 解析约定）。
   Future<void> upload({
     required String server,
     required String sid,
@@ -872,36 +880,54 @@ class SynologyApi {
   }) async {
     final normalizedServer = _normalizeServer(server);
     final baseUrl = '$normalizedServer/webapi';
+    final targetUrl =
+        '$baseUrl/entry.cgi?api=SYNO.FileStation.Upload&version=2&method=upload&_sid=$sid';
 
-    final formData = FormData.fromMap({
-      'api': 'SYNO.FileStation.Upload',
-      'version': '2',
-      'method': 'upload',
-      '_sid': sid,
-      'path': destFolderPath,
-      'overwrite': overwrite.toString(),
-      'file': MultipartFile.fromBytes(
-        fileBytes,
-        filename: fileName,
-      ),
-    });
+    final boundary =
+        '----dsmsyn${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    final body = BytesBuilder();
+    void field(String name, String value) {
+      body.add(utf8.encode('--$boundary\r\n'
+          'Content-Disposition: form-data; name="$name"\r\n'
+          '\r\n'
+          '$value\r\n'));
+    }
+
+    field('path', destFolderPath);
+    field('overwrite', overwrite.toString());
+    body.add(utf8.encode('--$boundary\r\n'
+        'Content-Disposition: form-data; name="file"; filename="$fileName"\r\n'
+        'Content-Type: application/octet-stream\r\n'
+        '\r\n'));
+    body.add(fileBytes);
+    body.add(utf8.encode('\r\n--$boundary--\r\n'));
 
     Response response;
     if (kIsWeb) {
-      // Web 平台经 CORS 代理上传：代理对请求体是字节级管道透传，
-      // 浏览器端 dio 原生构造 multipart，二进制文件可完整送达
+      // Web 平台经 CORS 代理上传：代理对请求体是字节级管道透传
       response = await _dio.post(
-        '$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi')}',
-        data: formData,
+        '$_proxyUrl/?url=${Uri.encodeComponent(targetUrl)}',
+        data: body.toBytes(),
+        options: Options(headers: {
+          'Content-Type': 'multipart/form-data; boundary=$boundary',
+        }),
       );
     } else {
-      _dio.options.baseUrl = baseUrl;
       response = await _dio.post(
-        '/entry.cgi',
-        data: formData,
+        targetUrl,
+        data: body.toBytes(),
+        options: Options(headers: {
+          'Content-Type': 'multipart/form-data; boundary=$boundary',
+        }),
       );
     }
 
+    if (response.data is String) {
+      // 某些 NAS 返回 text/plain，需要手动解析
+      try {
+        response.data = jsonDecode(response.data as String);
+      } catch (_) {}
+    }
     if (response.data['success'] != true) {
       throw Exception('上传失败: ${response.data['error']?['code']}');
     }

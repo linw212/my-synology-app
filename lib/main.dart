@@ -138,6 +138,7 @@ class SynologyApp extends StatelessWidget {
                         create: (_) => GalleryBloc(
                           repository: GalleryRepository(
                             SynologyPhotosApi(createApiDio()),
+                            api,
                           ),
                           server: server,
                           sid: sid,

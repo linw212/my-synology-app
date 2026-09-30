@@ -130,6 +130,17 @@ class SynologyPhotosApi {
         })}';
   }
 
+  /// 删除照片/视频（经真机验证：id 数组格式）
+  Future<void> deletePhoto({
+    required String server,
+    required String sid,
+    required String photoId,
+  }) async {
+    await _get('SYNO.Foto.Browse.Item', 'delete', 1, server, sid, {
+      'id': '[$photoId]',
+    });
+  }
+
   /// 原始文件直链（照片原图 / 视频源文件，unit_id 为数组格式）
   String getOriginalUrl({
     required String server,

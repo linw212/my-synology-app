@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -116,7 +117,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
             ],
           ),
           floatingActionButton: FloatingActionButton(
-            onPressed: () {},
+            onPressed: () => _pickAndUploadPhotos(context),
             backgroundColor: const Color(0xFF2563EB),
             child: const Icon(Icons.add_photo_alternate, color: Colors.white),
           ),
@@ -912,9 +913,74 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
             photoId: photo.id,
             cacheKey: photo.cacheKey,
           ),
+          onDelete: (photo) async {
+            await bloc.repository.deletePhoto(
+              server: bloc.server,
+              sid: bloc.sid,
+              photoId: photo.id,
+            );
+            // 删除后刷新列表（若在相册视图内返回时会重新加载）
+            bloc.add(GalleryRefresh());
+          },
         ),
       ),
     );
+  }
+
+  /// 选择并上传照片（功能 4.11）
+  ///
+  /// 经 FileStation 写入个人空间 Photos 目录，由 Synology Photos
+  /// 自动索引后出现在时间线；成功后刷新当前视图。
+  Future<void> _pickAndUploadPhotos(BuildContext context) async {
+    final bloc = context.read<GalleryBloc>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        type: FileType.image,
+        // withData: Web 平台也能拿到文件字节
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+
+      final files = result.files.where((f) => f.bytes != null).toList();
+      if (files.isEmpty) {
+        messenger.showSnackBar(const SnackBar(content: Text('读取照片失败')));
+        return;
+      }
+
+      var ok = 0;
+      var fail = 0;
+      for (final f in files) {
+        try {
+          final uploaded = await bloc.repository.uploadPhoto(
+            server: bloc.server,
+            sid: bloc.sid,
+            fileName: f.name,
+            fileBytes: f.bytes!,
+          );
+          uploaded ? ok++ : fail++;
+        } catch (_) {
+          fail++;
+        }
+      }
+
+      final msg = fail == 0
+          ? '已上传 $ok 张照片，索引后显示在时间线'
+          : '成功 $ok 张，失败 $fail 张';
+      messenger.showSnackBar(SnackBar(content: Text(msg)));
+      if (ok > 0) {
+        // 索引需要几秒，延迟刷新
+        await Future.delayed(const Duration(seconds: 3));
+        bloc.add(GalleryRefresh());
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('选择照片失败: $e')),
+        );
+      }
+    }
   }
 }
 
@@ -928,10 +994,14 @@ class _PhotoViewerPage extends StatefulWidget {
   final int initialIndex;
   final String Function(PhotoItem photo) buildOriginalUrl;
 
+  /// 删除当前照片（由外层处理仓库调用与列表刷新），null 时隐藏删除入口
+  final Future<void> Function(PhotoItem photo)? onDelete;
+
   const _PhotoViewerPage({
     required this.photos,
     required this.initialIndex,
     required this.buildOriginalUrl,
+    this.onDelete,
   });
 
   @override
@@ -1052,10 +1122,15 @@ class _PhotoViewerPageState extends State<_PhotoViewerPage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _buildActionButton(Icons.favorite_border, '收藏'),
-              _buildActionButton(Icons.edit, '编辑'),
-              _buildActionButton(Icons.delete_outline, '删除'),
-              _buildActionButton(Icons.info_outline, '详情'),
+              _buildActionButton(Icons.favorite_border, '收藏',
+                  onTap: (_) => _showComingSoon(context, '收藏')),
+              _buildActionButton(Icons.edit, '编辑',
+                  onTap: (_) => _showComingSoon(context, '编辑')),
+              if (widget.onDelete != null)
+                _buildActionButton(Icons.delete_outline, '删除',
+                    onTap: (ctx) => _confirmDelete(ctx)),
+              _buildActionButton(Icons.info_outline, '详情',
+                  onTap: (_) => _showPhotoInfo(context)),
             ],
           ),
         ),
@@ -1113,18 +1188,126 @@ class _PhotoViewerPageState extends State<_PhotoViewerPage> {
     }
   }
 
-  Widget _buildActionButton(IconData icon, String label) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, color: Colors.white, size: 24),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white, fontSize: 12),
-        ),
-      ],
+  Widget _buildActionButton(IconData icon, String label,
+      {void Function(BuildContext)? onTap}) {
+    return InkWell(
+      onTap: onTap == null ? null : () => onTap(context),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 24),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+        ],
+      ),
     );
+  }
+
+  void _showComingSoon(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$feature 功能开发中')),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final photo = _currentPhoto;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除照片'),
+        content: Text('确定要删除「${photo.name}」吗？此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await widget.onDelete!(photo);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已删除「${photo.name}」')),
+        );
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('删除失败: $e')),
+        );
+      }
+    }
+  }
+
+  void _showPhotoInfo(BuildContext context) {
+    final photo = _currentPhoto;
+    final taken = photo.takenDate;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('照片详情'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _infoRow('文件名', photo.name),
+            _infoRow('类型', photo.isVideo ? '视频' : '照片'),
+            if (photo.fileSize != null)
+              _infoRow('大小', _formatFileSize(photo.fileSize!)),
+            if (photo.width != null && photo.height != null)
+              _infoRow('分辨率', '${photo.width} × ${photo.height}'),
+            if (taken != null) _infoRow('拍摄时间', taken.toString().split('.').first),
+            _infoRow('ID', photo.id),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(label,
+                style: const TextStyle(fontWeight: FontWeight.w500)),
+          ),
+          Expanded(child: Text(value)),
+        ],
+      ),
+    );
+  }
+
+  String _formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
   }
 }
 
