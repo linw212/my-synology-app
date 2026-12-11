@@ -462,3 +462,9 @@ cython_debug/
 # Editor / OS / tooling
 .DS_Store
 .codegraph/
+
+# IDE & project-specific cleanup
+.idea/
+.openidea/
+*.iml
+markdown_output/

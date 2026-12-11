@@ -1,6 +1,53 @@
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
+
+import '../../core/api/web_proxy_helper.dart';
+
+/// 有界 LRU 内存缓存，防止图库/大图浏览时无限制占用内存导致 OOM
+class _ThumbnailLruCache {
+  static const int maxEntries = 150;
+  static const int maxBytes = 50 * 1024 * 1024; // 50 MB 上限
+
+  final LinkedHashMap<String, Uint8List> _map = LinkedHashMap();
+  int _currentBytes = 0;
+
+  Uint8List? get(String key) {
+    final value = _map.remove(key);
+    if (value != null) {
+      _map[key] = value; // 移到队尾表示最近使用
+    }
+    return value;
+  }
+
+  void put(String key, Uint8List bytes) {
+    // 单张超大图（超过总上限一半）不入常驻缓存，避免一次驱逐全部缩略图
+    if (bytes.lengthInBytes > maxBytes ~/ 2) return;
+
+    final existing = _map.remove(key);
+    if (existing != null) {
+      _currentBytes -= existing.lengthInBytes;
+    }
+
+    _map[key] = bytes;
+    _currentBytes += bytes.lengthInBytes;
+
+    while (_map.length > maxEntries || _currentBytes > maxBytes) {
+      final oldestKey = _map.keys.first;
+      final removed = _map.remove(oldestKey);
+      if (removed != null) {
+        _currentBytes -= removed.lengthInBytes;
+      }
+    }
+  }
+
+  void clear() {
+    _map.clear();
+    _currentBytes = 0;
+  }
+}
 
 /// 群晖文件缩略图组件
 /// 自动从 Synology File Station API 加载缩略图
@@ -25,14 +72,23 @@ class SynoThumbnail extends StatefulWidget {
     this.errorWidget,
   });
 
+  /// 手动清理缩略图内存缓存（如切换账号/登出时）
+  static void clearCache() => _SynoThumbnailState._cache.clear();
+
   @override
   State<SynoThumbnail> createState() => _SynoThumbnailState();
 }
 
 class _SynoThumbnailState extends State<SynoThumbnail> {
-  static final Map<String, Uint8List> _cache = {};
-  static final Dio _dio = Dio();
-  
+  static final _ThumbnailLruCache _cache = _ThumbnailLruCache();
+  static final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
+    ),
+  );
+
+  CancelToken? _cancelToken;
   Uint8List? _imageBytes;
   bool _isLoading = true;
   bool _hasError = false;
@@ -51,60 +107,79 @@ class _SynoThumbnailState extends State<SynoThumbnail> {
     }
   }
 
+  @override
+  void dispose() {
+    _cancelToken?.cancel('widget disposed');
+    super.dispose();
+  }
+
   Future<void> _loadThumbnail() async {
-    // 检查缓存
-    if (_cache.containsKey(widget.thumbnailUrl)) {
-      setState(() {
-        _imageBytes = _cache[widget.thumbnailUrl];
-        _isLoading = false;
-      });
+    final targetUrl = widget.thumbnailUrl;
+
+    // 取消前一个尚未完成的请求，防止快速滚动时竞态覆盖
+    _cancelToken?.cancel('url changed');
+    final token = CancelToken();
+    _cancelToken = token;
+
+    // 检查 LRU 缓存
+    final cached = _cache.get(targetUrl);
+    if (cached != null) {
+      if (mounted) {
+        setState(() {
+          _imageBytes = cached;
+          _isLoading = false;
+          _hasError = false;
+        });
+      }
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-      _hasError = false;
-    });
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _hasError = false;
+      });
+    }
 
     try {
-      String url = widget.thumbnailUrl;
-      
-      // Web 平台需要通过代理访问
-      if (kIsWeb) {
-        // 获取当前页面的 hostname
-        // ignore: avoid_web_libraries_in_flutter
-        final hostname = _getWebHostname();
-        url = 'http://$hostname:3001/?url=${Uri.encodeComponent(widget.thumbnailUrl)}';
-      }
+      final url = WebProxyHelper.wrapIfWeb(targetUrl);
 
       final response = await _dio.get(
         url,
+        cancelToken: token,
         options: Options(
           responseType: ResponseType.bytes,
-          receiveTimeout: const Duration(seconds: 10),
         ),
       );
 
+      // 若在等待期间组件已切换 URL 或销毁，则丢弃过期响应
+      if (!mounted || widget.thumbnailUrl != targetUrl) return;
+
       if (response.statusCode == 200 && response.data is List<int>) {
         final bytes = Uint8List.fromList(response.data);
-        _cache[widget.thumbnailUrl] = bytes;
-        
-        if (mounted) {
-          setState(() {
-            _imageBytes = bytes;
-            _isLoading = false;
-          });
-        }
+        _cache.put(targetUrl, bytes);
+
+        setState(() {
+          _imageBytes = bytes;
+          _isLoading = false;
+          _hasError = false;
+        });
       } else {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _hasError = true;
-          });
-        }
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
       }
-    } catch (e) {
-      if (mounted) {
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) return;
+      if (mounted && widget.thumbnailUrl == targetUrl) {
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+      }
+    } catch (_) {
+      if (mounted && widget.thumbnailUrl == targetUrl) {
         setState(() {
           _isLoading = false;
           _hasError = true;
@@ -113,38 +188,30 @@ class _SynoThumbnailState extends State<SynoThumbnail> {
     }
   }
 
-  // ignore: avoid_web_libraries_in_flutter
-  static String _getWebHostname() {
-    try {
-      // ignore: avoid_web_libraries_in_flutter
-      return (Uri.base.host.isNotEmpty ? Uri.base.host : 'localhost');
-    } catch (_) {
-      return 'localhost';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return widget.placeholder ?? SizedBox(
-        width: widget.width ?? 48,
-        height: widget.height ?? 48,
-        child: const Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
+      return widget.placeholder ??
+          SizedBox(
+            width: widget.width ?? 48,
+            height: widget.height ?? 48,
+            child: const Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
     }
 
     if (_hasError || _imageBytes == null) {
-      return widget.errorWidget ?? SizedBox(
-        width: widget.width ?? 48,
-        height: widget.height ?? 48,
-        child: const Icon(Icons.broken_image, size: 24),
-      );
+      return widget.errorWidget ??
+          SizedBox(
+            width: widget.width ?? 48,
+            height: widget.height ?? 48,
+            child: const Icon(Icons.broken_image, size: 24),
+          );
     }
 
     return Image.memory(
@@ -153,11 +220,12 @@ class _SynoThumbnailState extends State<SynoThumbnail> {
       height: widget.height,
       fit: widget.fit,
       errorBuilder: (context, error, stackTrace) {
-        return widget.errorWidget ?? SizedBox(
-          width: widget.width ?? 48,
-          height: widget.height ?? 48,
-          child: const Icon(Icons.broken_image, size: 24),
-        );
+        return widget.errorWidget ??
+            SizedBox(
+              width: widget.width ?? 48,
+              height: widget.height ?? 48,
+              child: const Icon(Icons.broken_image, size: 24),
+            );
       },
     );
   }

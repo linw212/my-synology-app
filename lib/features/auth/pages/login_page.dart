@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -34,8 +35,9 @@ class _LoginPageState extends State<LoginPage> {
     _loadDebugCredentials();
   }
 
-  /// 从环境变量加载调试账号
+  /// 仅在调试模式下从环境变量加载调试账号
   void _loadDebugCredentials() {
+    if (!kDebugMode || !dotenv.isInitialized) return;
     final domain = dotenv.env['DSM_DOMAIN'];
     final user = dotenv.env['DSM_USER'];
     final pwd = dotenv.env['DSM_PWD'];
@@ -77,7 +79,15 @@ class _LoginPageState extends State<LoginPage> {
       // - "linw5214.synology.me"   → QuickConnect 完整域名，加端口
       String fullServer;
       String displayServer = raw; // 用于展示的用户原始输入
-      if (raw.contains(':')) {
+      if (raw.startsWith('http://') || raw.startsWith('https://')) {
+        final parsed = Uri.tryParse(raw);
+        if (parsed != null && !parsed.hasPort) {
+          final schemePort = parsed.scheme == 'https' ? '5001' : '5000';
+          fullServer = '${parsed.scheme}://${parsed.host}:$schemePort';
+        } else {
+          fullServer = raw;
+        }
+      } else if (raw.contains(':')) {
         fullServer = '$protocol://$raw';
       } else if (raw.contains('.')) {
         // 域名形式（含 .synology.me 或其他域名）

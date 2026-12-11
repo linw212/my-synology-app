@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../utils/safe_log.dart';
 import '../models/file_item.dart';
+import '../../utils/session_error_helper.dart';
 import '../repositories/file_repository.dart';
 
 // ===== Events =====
@@ -338,20 +339,9 @@ class FileBloc extends Bloc<FileEvent, FileState> {
 
   /// 从异常信息中解析 error code
   /// 支持格式: "获取文件列表失败: 119" 或 JSON 中的 "code":119
-  int? _parseErrorCode(Object e) {
-    final str = e.toString();
-    // 匹配冒号后的纯数字
-    final match = RegExp(r':\s*(\d+)').firstMatch(str);
-    if (match != null) {
-      return int.tryParse(match.group(1)!);
-    }
-    return null;
-  }
+  bool _isSessionExpired(Object e) => SynologyErrorHelper.isSessionExpired(e);
 
-  bool _isSessionExpired(Object e) => _parseErrorCode(e) == 119;
-
-  /// 搜索接口因共享文件夹未建立索引返回 600
-  bool _isIndexError(Object e) => _parseErrorCode(e) == 600;
+  bool _isIndexError(Object e) => SynologyErrorHelper.isIndexError(e);
 
   Future<void> _onLoadShares(
       FileLoadShares event, Emitter<FileState> emit) async {

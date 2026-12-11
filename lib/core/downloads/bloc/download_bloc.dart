@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../models/download_task.dart';
 import '../../../core/api/synology_api.dart';
+import '../../utils/session_error_helper.dart';
 
 // ===== Events =====
 
@@ -31,6 +32,9 @@ class DownloadDeleteTask extends DownloadEvent {
   final String taskId;
   DownloadDeleteTask({required this.taskId});
 }
+
+/// 批量清除已完成下载任务
+class DownloadClearCompleted extends DownloadEvent {}
 
 /// 暂停下载任务
 class DownloadPauseTask extends DownloadEvent {
@@ -116,6 +120,7 @@ class DownloadBloc extends Bloc<DownloadEvent, DownloadState> {
     on<DownloadLoadTasks>(_onLoadTasks);
     on<DownloadCreateTask>(_onCreateTask);
     on<DownloadDeleteTask>(_onDeleteTask);
+    on<DownloadClearCompleted>(_onClearCompleted);
     on<DownloadPauseTask>(_onPauseTask);
     on<DownloadResumeTask>(_onResumeTask);
     on<DownloadRefresh>(_onRefresh);
@@ -175,7 +180,7 @@ class DownloadBloc extends Bloc<DownloadEvent, DownloadState> {
       emit(DownloadLoaded(tasks: tasks));
       _updateRefreshTimer();
     } catch (e) {
-      if (e.toString().contains('119')) {
+      if (SynologyErrorHelper.isSessionExpired(e)) {
         emit(DownloadSessionExpired());
       } else if (e.toString().contains('105')) {
         _hasPermission = false;
@@ -221,6 +226,36 @@ class DownloadBloc extends Bloc<DownloadEvent, DownloadState> {
       add(DownloadLoadTasks());
     } catch (e) {
       emit(DownloadError(message: '删除任务失败: $e'));
+    }
+  }
+
+
+  Future<void> _onClearCompleted(
+    DownloadClearCompleted event,
+    Emitter<DownloadState> emit,
+  ) async {
+    final current = state;
+    if (current is! DownloadLoaded) return;
+    final completedIds =
+        current.tasks.where((t) => t.isFinished).map((t) => t.id).toList();
+    if (completedIds.isEmpty) return;
+
+    try {
+      for (final id in completedIds) {
+        await _api.deleteDownloadTask(
+          server: _server,
+          sid: _sid,
+          taskId: id,
+        );
+      }
+      add(DownloadLoadTasks());
+    } catch (e) {
+      if (SynologyErrorHelper.isSessionExpired(e)) {
+        _refreshTimer?.cancel();
+        emit(DownloadSessionExpired());
+      } else {
+        emit(DownloadError(message: '清除已完成任务失败: $e'));
+      }
     }
   }
 
@@ -273,7 +308,7 @@ class DownloadBloc extends Bloc<DownloadEvent, DownloadState> {
       emit(DownloadLoaded(tasks: tasks));
       _updateRefreshTimer();
     } catch (e) {
-      if (e.toString().contains('119')) {
+      if (SynologyErrorHelper.isSessionExpired(e)) {
         _refreshTimer?.cancel();
         emit(DownloadSessionExpired());
       }

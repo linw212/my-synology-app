@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import '../utils/web_hostname.dart';
+import 'web_proxy_helper.dart';
 
 /// Synology Photos（SYNO.Foto）API 客户端
 ///
@@ -21,12 +21,7 @@ class SynologyPhotosApi {
   SynologyPhotosApi(this._dio);
 
   /// CORS 代理地址：Web 端按当前页面 hostname 自适应，其余走本机代理
-  String get _proxyBase {
-    if (kIsWeb) {
-      return 'http://${getBrowserHostname() ?? 'localhost'}:3001';
-    }
-    return 'http://localhost:3001';
-  }
+  String get _proxyBase => WebProxyHelper.proxyBaseUrl;
 
   // ===== 数据接口（返回规范化 map：{photos/albums, total, offset}） =====
 

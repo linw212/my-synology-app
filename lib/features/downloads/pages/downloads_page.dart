@@ -232,9 +232,34 @@ class DownloadsPage extends StatelessWidget {
           ),
           const Spacer(),
           TextButton(
-            onPressed: () {
-              // TODO: 清除已完成任务
-            },
+            onPressed: state.finishedCount > 0
+                ? () {
+                    showDialog(
+                      context: context,
+                      builder: (dialogCtx) => AlertDialog(
+                        title: const Text('清除已完成任务'),
+                        content: Text(
+                          '确定要清除 ${state.finishedCount} 个已完成的下载任务吗？（不会删除已下载的文件）',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogCtx),
+                            child: const Text('取消'),
+                          ),
+                          FilledButton(
+                            onPressed: () {
+                              Navigator.pop(dialogCtx);
+                              context
+                                  .read<DownloadBloc>()
+                                  .add(DownloadClearCompleted());
+                            },
+                            child: const Text('清除'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                : null,
             child: Text(
               '清除已完成',
               style: TextStyle(

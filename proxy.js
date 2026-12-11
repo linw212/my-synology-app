@@ -1,62 +1,101 @@
 #!/usr/bin/env node
 
 /**
- * 简单的 CORS 代理服务器
+ * 本地开发 CORS 代理服务器
  * 用于开发环境，解决 Flutter Web 跨域问题
  *
- * 使用方式：node proxy.js
- * 然后在 Flutter 中将 API 地址改为 http://localhost:3001
+ * 使用方式：
+ *   node proxy.js
+ *   PROXY_HOST=0.0.0.0 ALLOWED_HOSTS=nas.example.com,192.168.1.10 node proxy.js
  */
 
 const http = require('http');
 const https = require('https');
-const url = require('url');
 const fs = require('fs');
 
-const PORT = 3001;
+const PORT = Number(process.env.PROXY_PORT || 3001);
+// 默认仅监听本机回环地址，防止局域网/公网被当成开放代理；需手机联调时显式传 PROXY_HOST=0.0.0.0
+const BIND_HOST = process.env.PROXY_HOST || '127.0.0.1';
+const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
+  .split(',')
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
 const LOG_FILE = '/tmp/synology_proxy.log';
 
+const SENSITIVE_KEYS = [
+  'passwd',
+  'password',
+  'otp_code',
+  'device_id',
+  'device_token',
+  'api_token',
+  'token',
+  'did',
+  '_sid',
+  'sid',
+  'secret',
+];
+
+function maskSensitive(input) {
+  let out = String(input || '');
+  for (const key of SENSITIVE_KEYS) {
+    out = out.replace(new RegExp(`(${key}=)([^&\s'"]+)`, 'gi'), '$1***');
+    out = out.replace(new RegExp(`("${key}"\s*:\s*")([^"]*)(")`, 'gi'), '$1***$3');
+  }
+  return out;
+}
+
 // 清空旧日志
-fs.writeFileSync(LOG_FILE, '');
+try {
+  fs.writeFileSync(LOG_FILE, '');
+} catch (_) {}
 
 function logToFile(line) {
   try {
-    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${line}\n`);
-  } catch (e) {}
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${maskSensitive(line)}
+`);
+  } catch (_) {}
+}
+
+function setCorsHeaders(req, headersObj) {
+  const origin = req.headers.origin;
+  if (origin) {
+    headersObj['access-control-allow-origin'] = origin;
+    headersObj['access-control-allow-credentials'] = 'true';
+    headersObj['vary'] = 'Origin';
+  } else {
+    headersObj['access-control-allow-origin'] = '*';
+  }
+  headersObj['access-control-allow-methods'] = 'GET, POST, OPTIONS, PUT, DELETE';
+  headersObj['access-control-allow-headers'] =
+    req.headers['access-control-request-headers'] || '*';
+  headersObj['access-control-max-age'] = '86400';
+  headersObj['access-control-expose-headers'] = '*';
 }
 
 const server = http.createServer((req, res) => {
-  // 设置 CORS 头 - 必须最优先
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Max-Age', '86400');
-  res.setHeader('Access-Control-Expose-Headers', '*');
-  
-  // 记录请求信息（调试用）
-  console.log(`[Proxy] ${req.method} ${req.url}`);
-  console.log(`[Proxy Headers]`, JSON.stringify(req.headers, null, 2));
+  const corsHeaders = {};
+  setCorsHeaders(req, corsHeaders);
+  for (const [k, v] of Object.entries(corsHeaders)) {
+    res.setHeader(k, v);
+  }
 
-  // 处理预检请求 - 立即返回
+  console.log(`[Proxy] ${req.method} ${maskSensitive(req.url)}`);
+
   if (req.method === 'OPTIONS') {
-    res.writeHead(200);
+    res.writeHead(204);
     res.end();
     return;
   }
 
-  // 使用 WHATWG URL API 解析请求 URL（更安全，正确处理编码）
   let targetUrl;
   try {
-    const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+    const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     targetUrl = reqUrl.searchParams.get('url');
-  } catch (e) {
-    // 回退到手动解析
-    const urlStr = req.url;
-    const queryStart = urlStr.indexOf('?');
+  } catch (_) {
+    const queryStart = req.url.indexOf('?');
     if (queryStart >= 0) {
-      const queryString = urlStr.substring(queryStart + 1);
-      const params = new URLSearchParams(queryString);
+      const params = new URLSearchParams(req.url.substring(queryStart + 1));
       targetUrl = params.get('url');
     }
   }
@@ -67,10 +106,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 确保 targetUrl 被正确解码（URLSearchParams 会自动解码）
-  console.log(`[Proxy Target] ${targetUrl}`);
-
-  // 使用 WHATWG URL API 解析目标 URL
   let targetParsed;
   try {
     targetParsed = new URL(targetUrl);
@@ -79,69 +114,85 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ error: 'Invalid target URL', details: e.message }));
     return;
   }
+
+  // 仅允许 http/https 协议，防止 SSRF 访问非 HTTP 资源
+  if (targetParsed.protocol !== 'http:' && targetParsed.protocol !== 'https:') {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unsupported protocol' }));
+    return;
+  }
+
+  // 可选目标主机白名单校验
+  if (
+    ALLOWED_HOSTS.length > 0 &&
+    !ALLOWED_HOSTS.includes(targetParsed.hostname.toLowerCase())
+  ) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Target host not allowed' }));
+    return;
+  }
+
+  console.log(`[Proxy Target] ${maskSensitive(targetUrl)}`);
+
   const isHttps = targetParsed.protocol === 'https:';
   const httpModule = isHttps ? https : http;
 
-  // 构建请求选项
+  const forwardHeaders = { ...req.headers };
+  delete forwardHeaders['origin'];
+  delete forwardHeaders['referer'];
+  delete forwardHeaders['host'];
+  delete forwardHeaders['accept-encoding'];
+  delete forwardHeaders['content-length'];
+
   const options = {
     hostname: targetParsed.hostname,
     port: targetParsed.port || (isHttps ? 443 : 80),
-    path: targetParsed.pathname + targetParsed.search, // 保留查询参数（包括编码的 #）
+    path: targetParsed.pathname + targetParsed.search,
     method: req.method,
-    headers: {
-      ...req.headers,
-      host: targetParsed.hostname,
-    },
-    // 忽略 SSL 证书错误（开发环境）
-    rejectUnauthorized: false,
+    headers: forwardHeaders,
+    // 仅在开发环境允许自签名证书（可通过 PROXY_STRICT_TLS=true 开启严格校验）
+    rejectUnauthorized: process.env.PROXY_STRICT_TLS === 'true',
   };
 
-  // 移除不需要转发的头
-  delete options.headers['origin'];
-  delete options.headers['referer'];
-  delete options.headers['host'];
-  delete options.headers['accept-encoding'];
-  delete options.headers['content-length'];
-
   const proxyReq = httpModule.request(options, (proxyRes) => {
-    console.log(`[Proxy Response] ${proxyRes.statusCode} from ${targetUrl}`);
+    console.log(
+      `[Proxy Response] ${proxyRes.statusCode} from ${maskSensitive(targetUrl)}`
+    );
     logToFile(`STATUS ${proxyRes.statusCode} URL ${targetUrl}`);
 
-    // 设置 CORS 头
-    proxyRes.headers['access-control-allow-origin'] = '*';
-    proxyRes.headers['access-control-allow-methods'] = 'GET, POST, OPTIONS, PUT, DELETE';
-    proxyRes.headers['access-control-allow-headers'] = '*';
-    proxyRes.headers['access-control-allow-credentials'] = 'true';
+    const resHeaders = { ...proxyRes.headers };
+    setCorsHeaders(req, resHeaders);
 
-    // 二进制安全转发：直接管道透传（图片/文件下载必须保留原始字节，
-    // 之前按 UTF-8 字符串收发会损坏二进制内容）
-    const contentType = proxyRes.headers['content-type'] || '';
+    const contentType = resHeaders['content-type'] || '';
     const isText = /json|text|html/i.test(contentType);
     if (isText) {
-      // 文本响应才收集预览日志
       let preview = '';
-      let total = 0;
       proxyRes.on('data', (chunk) => {
-        total += chunk.length;
         if (preview.length < 2000) preview += chunk.toString();
       });
       proxyRes.on('end', () => {
-        const shown = preview.length > 2000 ? preview.substring(0, 2000) + '...[truncated]' : preview;
-        console.log(`[Proxy Body] ${shown}`);
-        logToFile(`BODY ${shown}`);
+        const shown =
+          preview.length > 2000
+            ? preview.substring(0, 2000) + '...[truncated]'
+            : preview;
+        const masked = maskSensitive(shown);
+        console.log(`[Proxy Body] ${masked}`);
+        logToFile(`BODY ${masked}`);
       });
     }
-    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+
+    res.writeHead(proxyRes.statusCode, resHeaders);
     proxyRes.pipe(res);
   });
 
   proxyReq.on('error', (error) => {
     console.error(`[Proxy Error] ${error.message} (code: ${error.code})`);
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: error.message, code: error.code }));
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: error.message, code: error.code }));
+    }
   });
 
-  // 对于 GET 和 HEAD 请求，不需要 pipe 请求体
   if (req.method === 'GET' || req.method === 'HEAD') {
     proxyReq.end();
   } else {
@@ -149,7 +200,9 @@ const server = http.createServer((req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`CORS Proxy Server running at http://0.0.0.0:${PORT}`);
-  console.log(`Usage: http://<host>:${PORT}/?url=<target_url>`);
+server.listen(PORT, BIND_HOST, () => {
+  console.log(`CORS Proxy Server running at http://${BIND_HOST}:${PORT}`);
+  if (ALLOWED_HOSTS.length > 0) {
+    console.log(`Allowed target hosts: ${ALLOWED_HOSTS.join(', ')}`);
+  }
 });

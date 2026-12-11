@@ -30,13 +30,6 @@ import 'features/auth/pages/login_page.dart';
 
 /// 是否强制启用 Web 语义树（无障碍树）。
 ///
-/// 背景：Flutter Web 默认用 CanvasKit 把整个 UI 绘制进单个 `<canvas>`，
-/// DOM 中没有任何可读节点，浏览器自动化工具（agent-browser 等）无法
-/// 获取界面结构，导致 snapshot 为空、无法按选择器点击。
-///
-/// 启用后会额外生成 `<flt-semantics>` DOM 树，使自动化工具能够读取
-/// 界面文本与元素位置，从而完成真实的 UI 验证。
-///
 /// 默认关闭，不影响生产包体积与渲染性能。
 /// 开启方式：flutter build web --dart-define=WEB_SEMANTICS=true
 const bool kEnableWebSemantics =
@@ -50,30 +43,44 @@ void main() async {
     SemanticsBinding.instance.ensureSemantics();
   }
 
-  // 加载环境变量
-  await dotenv.load(fileName: ".env");
+  // 仅在调试模式下安全加载 .env，避免缺失 .env 文件时启动崩溃或生产环境误加载调试凭据
+  if (kDebugMode) {
+    try {
+      await dotenv.load(fileName: '.env');
+    } catch (e) {
+      SafeLog.debug('[Main] 未找到 .env 文件，跳过调试环境变量加载: $e');
+    }
+  }
 
   // 初始化加密服务
   await CryptoService.init();
-  
+
   final prefs = await SharedPreferences.getInstance();
   final dio = createApiDio();
   final api = SynologyApi(dio);
+  final photosApi = SynologyPhotosApi(dio);
   final authRepo = AuthRepository(api, prefs);
 
-  runApp(SynologyApp(prefs: prefs, authRepo: authRepo, api: api));
+  runApp(SynologyApp(
+    prefs: prefs,
+    authRepo: authRepo,
+    api: api,
+    photosApi: photosApi,
+  ));
 }
 
 class SynologyApp extends StatelessWidget {
   final SharedPreferences prefs;
   final AuthRepository authRepo;
   final SynologyApi api;
+  final SynologyPhotosApi photosApi;
 
   const SynologyApp({
     super.key,
     required this.prefs,
     required this.authRepo,
     required this.api,
+    required this.photosApi,
   });
 
   @override
@@ -97,82 +104,90 @@ class SynologyApp extends StatelessWidget {
             themeMode: themeState.themeMode,
             home: BlocBuilder<AuthBloc, AuthState>(
               builder: (context, authState) {
-                // 仅在初始状态时显示加载中（避免闪烁登录页）
-                // 登录加载中、OTP 状态、错误状态都交给 LoginPage 内部处理
                 if (authState is AuthInitial) {
                   return const _LoadingScreen();
                 }
-                // 已登录显示主页
                 if (authState is Authenticated) {
                   final server = authRepo.server;
                   final sid = authRepo.sessionId;
                   if (server != null && sid != null) {
                     return MultiBlocProvider(
-                    // 按 server+sid 加 key：SID 变化（静默重登录）时重建
-                    // bloc 以拿到新 SID；同 SID 的重复 Authenticated 事件
-                    // 不会重建，避免出现绑定了卡死实例的竞态
-                    key: ValueKey('shell-$server-$sid'),
-                    providers: [
-                      BlocProvider<SystemBloc>(
-                        create: (_) => SystemBloc(
-                          repository: SystemRepository(api),
-                          server: server,
-                          sid: sid,
-                        ),
-                      ),
-                      BlocProvider<FileBloc>(
-                        create: (_) => FileBloc(
-                          repository: FileRepository(api),
-                          server: server,
-                          sid: sid,
-                        ),
-                      ),
-                      BlocProvider<DownloadBloc>(
-                        create: (_) => DownloadBloc(
-                          api: api,
-                          server: server,
-                          sid: sid,
-                        ),
-                      ),
-                      BlocProvider<GalleryBloc>(
-                        create: (_) => GalleryBloc(
-                          repository: GalleryRepository(
-                            SynologyPhotosApi(createApiDio()),
-                            api,
+                      key: ValueKey('shell-$server-$sid'),
+                      providers: [
+                        BlocProvider<SystemBloc>(
+                          create: (_) => SystemBloc(
+                            repository: SystemRepository(api),
+                            server: server,
+                            sid: sid,
                           ),
-                          server: server,
-                          sid: sid,
                         ),
-                      ),
-                    ],
-                    child: BlocListener<SystemBloc, SystemState>(
-                      listenWhen: (prev, curr) => curr is SystemSessionExpired,
-                      listener: (context, _) {
-                        // SID 过期 → 静默重登录
-                        // 成功后 AuthBloc 会 emit 新的 Authenticated，
-                        // BlocBuilder 会重建 SystemBloc/FileBloc（拿到新 SID）
-                        context.read<AuthBloc>().add(const AuthRefreshSession());
-                      },
-                      child: BlocListener<FileBloc, FileState>(
-                        listenWhen: (prev, curr) => curr is FileSessionExpired,
-                        listener: (context, _) {
-                          context.read<AuthBloc>().add(const AuthRefreshSession());
-                        },
-                        child: BlocListener<DownloadBloc, DownloadState>(
-                          listenWhen: (prev, curr) => curr is DownloadSessionExpired,
-                          listener: (context, _) {
-                            context.read<AuthBloc>().add(const AuthRefreshSession());
-                          },
-                          child: const MainShell(),
+                        BlocProvider<FileBloc>(
+                          create: (_) => FileBloc(
+                            repository: FileRepository(api),
+                            server: server,
+                            sid: sid,
+                          ),
                         ),
+                        BlocProvider<DownloadBloc>(
+                          create: (_) => DownloadBloc(
+                            api: api,
+                            server: server,
+                            sid: sid,
+                          ),
+                        ),
+                        BlocProvider<GalleryBloc>(
+                          create: (_) => GalleryBloc(
+                            repository: GalleryRepository(photosApi, api),
+                            server: server,
+                            sid: sid,
+                          ),
+                        ),
+                      ],
+                      child: MultiBlocListener(
+                        listeners: [
+                          BlocListener<SystemBloc, SystemState>(
+                            listenWhen: (prev, curr) =>
+                                curr is SystemSessionExpired,
+                            listener: (context, _) {
+                              context
+                                  .read<AuthBloc>()
+                                  .add(const AuthRefreshSession());
+                            },
+                          ),
+                          BlocListener<FileBloc, FileState>(
+                            listenWhen: (prev, curr) =>
+                                curr is FileSessionExpired,
+                            listener: (context, _) {
+                              context
+                                  .read<AuthBloc>()
+                                  .add(const AuthRefreshSession());
+                            },
+                          ),
+                          BlocListener<DownloadBloc, DownloadState>(
+                            listenWhen: (prev, curr) =>
+                                curr is DownloadSessionExpired,
+                            listener: (context, _) {
+                              context
+                                  .read<AuthBloc>()
+                                  .add(const AuthRefreshSession());
+                            },
+                          ),
+                          BlocListener<GalleryBloc, GalleryState>(
+                            listenWhen: (prev, curr) =>
+                                curr is GallerySessionExpired,
+                            listener: (context, _) {
+                              context
+                                  .read<AuthBloc>()
+                                  .add(const AuthRefreshSession());
+                            },
+                          ),
+                        ],
+                        child: const MainShell(),
                       ),
-                    ),
-                  );
+                    );
                   }
                   return const MainShell();
                 }
-                // 其余状态（未登录、加载中、OTP、错误）都显示 LoginPage
-                // LoginPage 内部的 BlocListener 会处理状态变化
                 return const LoginPage();
               },
             ),
@@ -207,20 +222,41 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
 
-  final List<Widget> _pages = const [
-    DashboardPage(),
-    FilesPage(),
-    GalleryPage(),
-    DownloadsPage(),
-    SettingsPage(),
+  // 懒加载 Tab：仅在首次切换到对应页面时初始化，避免启动时同时触发 5 个页面的网络请求
+  late final List<Widget?> _initializedPages = [
+    const DashboardPage(),
+    null,
+    null,
+    null,
+    null,
   ];
+
+  Widget _buildPageForIndex(int index) {
+    switch (index) {
+      case 0:
+        return const DashboardPage();
+      case 1:
+        return const FilesPage();
+      case 2:
+        return const GalleryPage();
+      case 3:
+        return const DownloadsPage();
+      case 4:
+        return const SettingsPage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: _pages,
+        children: List<Widget>.generate(
+          _initializedPages.length,
+          (i) => _initializedPages[i] ?? const SizedBox.shrink(),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
@@ -228,6 +264,7 @@ class _MainShellState extends State<MainShell> {
           SafeLog.debug('[MainShell] tab tapped: $index');
           setState(() {
             _currentIndex = index;
+            _initializedPages[index] ??= _buildPageForIndex(index);
           });
         },
         destinations: const [

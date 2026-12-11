@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../utils/safe_log.dart';
 import '../models/system_info.dart';
+import '../../utils/session_error_helper.dart';
 import '../repositories/system_repository.dart';
 
 // ===== Events =====
@@ -106,20 +107,9 @@ class SystemBloc extends Bloc<SystemEvent, SystemState> {
 
   /// 从异常信息中解析 error code
   /// API 异常格式: "获取性能数据失败: 105"
-  int? _parseErrorCode(Object e) {
-    final str = e.toString();
-    // 匹配冒号后的纯数字
-    final match = RegExp(r':\s*(\d+)').firstMatch(str);
-    if (match != null) {
-      return int.tryParse(match.group(1)!);
-    }
-    return null;
-  }
+  int? _parseErrorCode(Object e) => SynologyErrorHelper.parseErrorCode(e);
 
-  /// 判断异常是否表示"SID 过期"（错误码 119）
-  bool _isSessionExpired(Object e) {
-    return _parseErrorCode(e) == 119;
-  }
+  bool _isSessionExpired(Object e) => SynologyErrorHelper.isSessionExpired(e);
 
   /// 判断异常是否表示"无权限"（105, 1006 等）
   bool _isPermissionDenied(Object e) {

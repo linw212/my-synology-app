@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../models/photo_item.dart';
+import '../../utils/session_error_helper.dart';
 import '../repositories/gallery_repository.dart';
 
 // ===== Events =====
@@ -163,16 +164,7 @@ class GalleryBloc extends Bloc<GalleryEvent, GalleryState> {
   String get sid => _sid;
 
   /// 从异常信息中解析 error code
-  int? _parseErrorCode(Object e) {
-    final str = e.toString();
-    final match = RegExp(r':\s*(\d+)').firstMatch(str);
-    if (match != null) {
-      return int.tryParse(match.group(1)!);
-    }
-    return null;
-  }
-
-  bool _isSessionExpired(Object e) => _parseErrorCode(e) == 119;
+  bool _isSessionExpired(Object e) => SynologyErrorHelper.isSessionExpired(e);
 
   /// 将照片按日期分组
   List<PhotoDateGroup> _groupByDate(List<PhotoItem> photos) {

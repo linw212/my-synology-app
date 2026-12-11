@@ -93,6 +93,7 @@ class AuthError extends AuthState {
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepository _authRepository;
+  bool _isRefreshing = false;
 
   AuthBloc(this._authRepository) : super(const AuthInitial()) {
     on<AuthStarted>(_onStarted);
@@ -190,6 +191,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthRefreshSession event,
     Emitter<AuthState> emit,
   ) async {
+    // 防并发去重：多个 BLoC 同时收到 119 过期时，仅执行一次静默重登录
+    if (_isRefreshing) {
+      SafeLog.debug('[AuthBloc] 静默重登录正在进行中，跳过重复请求');
+      return;
+    }
+    _isRefreshing = true;
     SafeLog.debug('[AuthBloc] 尝试静默重登录...');
     try {
       final success = await _authRepository.refreshSession();
@@ -203,6 +210,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     } catch (e) {
       SafeLog.debug('[AuthBloc] 静默重登录异常: $e');
       emit(const Unauthenticated());
+    } finally {
+      _isRefreshing = false;
     }
   }
 }
