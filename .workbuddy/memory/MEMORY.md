@@ -147,6 +147,17 @@ final deviceId = (data['device_id'] ?? data['did']) as String?;
 - `open --headed` 的窗口与 CLI session 分离，CLI tab 停在 about:blank
 - → **无法「主人手动登录 + CLI 接管验证」**；需登录时只能 headless 预填凭据
 
+#### 坑4：nohup & 起的服务会被杀，页面必挂
+- 现象：起完服务 curl 通、浏览器能开，过一会儿或换个 Bash 调用就 connection refused，8081/3001 已无监听进程
+- 根因：Bash 工具每次调用结束会回收进程组，`nohup xxx &` 起的守护进程照样一起没
+- 解法：用 Bash 工具的 **`run_in_background: true`** 起服务（系统托管），不要用 `nohup &`
+  ```bash
+  cd build/web && python3 -m http.server 8081   # run_in_background=true
+  cd 项目根 && node proxy.js                     # run_in_background=true
+  ```
+- 验证务必绕代理：shell 被注入 `HTTP_PROXY=127.0.0.1:56378`，直连 localhost 会被拦成 **502 假象**
+  → `curl --noproxy '*' http://127.0.0.1:8081/` 才是真实状态码（macOS 系统代理本身是关的，浏览器不受影响）
+
 #### 常用命令
 - CORS 代理：`node proxy.js`（3001）；静态站点：python http.server（8081）
 - `agent-browser open <url>` → `snapshot` → `fill <ref> <text>` / `click <ref>`
