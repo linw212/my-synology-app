@@ -116,19 +116,35 @@ class FileItem {
   }
 
   /// 是否是图片
-  bool get isImage =>
-      ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'heic', 'heif', 'tiff', 'svg']
-          .contains(extension);
+  bool get isImage => [
+        'jpg',
+        'jpeg',
+        'png',
+        'gif',
+        'bmp',
+        'webp',
+        'heic',
+        'heif',
+        'tiff',
+        'svg'
+      ].contains(extension);
 
   /// 是否是视频
-  bool get isVideo =>
-      ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'ts']
-          .contains(extension);
+  bool get isVideo => [
+        'mp4',
+        'avi',
+        'mkv',
+        'mov',
+        'wmv',
+        'flv',
+        'webm',
+        'm4v',
+        'ts'
+      ].contains(extension);
 
   /// 是否是音频
-  bool get isAudio =>
-      ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma', 'opus']
-          .contains(extension);
+  bool get isAudio => ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma', 'opus']
+      .contains(extension);
 
   /// 是否支持缩略图
   bool get hasThumbnail => isImage || isVideo;
@@ -167,6 +183,12 @@ class SharingLink {
   });
 
   factory SharingLink.fromMap(Map<String, dynamic> data) {
+    final date = data['date_expired']?.toString();
+    final expiration = date == '0'
+        ? 0
+        : date == null
+            ? null
+            : DateTime.tryParse(date)?.millisecondsSinceEpoch;
     return SharingLink(
       id: data['id']?.toString() ?? '',
       path: data['path']?.toString() ?? '',
@@ -174,16 +196,17 @@ class SharingLink {
       url: data['url']?.toString(),
       token: data['token']?.toString(),
       hasPassword: data['has_password'] == true,
-      expireTime: _parseInt(data['expire_time']),
-      isExpired: data['is_expired'] == true,
+      expireTime: expiration == null
+          ? _parseInt(data['expire_time'])
+          : expiration ~/ 1000,
+      isExpired: data['is_expired'] == true || data['status'] == 'expired',
       createTime: _parseInt(data['create_time']),
     );
   }
 
   bool get isPermanent => expireTime == 0;
 
-  DateTime? get expireDate =>
-      expireTime != null && expireTime! > 0
-          ? DateTime.fromMillisecondsSinceEpoch(expireTime! * 1000)
-          : null;
+  DateTime? get expireDate => expireTime != null && expireTime! > 0
+      ? DateTime.fromMillisecondsSinceEpoch(expireTime! * 1000)
+      : null;
 }

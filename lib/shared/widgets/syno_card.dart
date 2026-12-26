@@ -1,3 +1,4 @@
+import 'glass.dart';
 import 'package:flutter/material.dart';
 
 /// 通用卡片组件
@@ -19,17 +20,11 @@ class SynoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: color,
+    return GlassPanel(
       margin: margin ?? EdgeInsets.zero,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: padding ?? const EdgeInsets.all(16),
-          child: child,
-        ),
-      ),
+      onTap: onTap,
+      padding: padding ?? GlassLayout.inset,
+      child: color == null ? child : ColoredBox(color: color!, child: child),
     );
   }
 }

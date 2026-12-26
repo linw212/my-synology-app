@@ -1,13 +1,14 @@
+import '../../utils/session_error_helper.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../api/synology_api.dart';
-import '../../utils/safe_log.dart';
 import '../models/login_history.dart';
+import '../../api/nas_address.dart';
+import '../../api/nas_connection.dart';
+import '../models/login_result.dart';
 import '../models/user.dart';
 import '../repositories/auth_repository.dart';
 
-// Events
 abstract class AuthEvent {
   const AuthEvent();
 }
@@ -18,47 +19,50 @@ class AuthStarted extends AuthEvent {
 
 class AuthLoginRequested extends AuthEvent {
   final String server;
-  final String? displayServer; // 用户原始输入（用于展示）
+  final String? displayServer;
+  final String? connectHost;
   final String username;
   final String password;
+  final bool rememberPassword;
 
   const AuthLoginRequested({
     required this.server,
     required this.username,
     required this.password,
     this.displayServer,
+    this.connectHost,
+    this.rememberPassword = true,
   });
 }
 
-/// 用已保存的 device_token 直接登录（跳过 OTP）
-class AuthLoginByDeviceRequested extends AuthEvent {
+class AuthHistoryRequested extends AuthEvent {
   final LoginHistory history;
-  const AuthLoginByDeviceRequested(this.history);
+  const AuthHistoryRequested(this.history);
 }
 
 class AuthOtpVerified extends AuthEvent {
-  final String token;
   final String otp;
   final bool trustDevice;
 
-  const AuthOtpVerified({
-    required this.token,
-    required this.otp,
-    this.trustDevice = true,
-  });
+  const AuthOtpVerified({required this.otp, this.trustDevice = false});
+}
+
+class AuthOtpCancelled extends AuthEvent {
+  const AuthOtpCancelled();
 }
 
 class AuthLogoutRequested extends AuthEvent {
   const AuthLogoutRequested();
 }
 
-/// SID 过期后静默重登录（不跳转登录页）
-/// 优先用 device_token，失败再用存储的密码
+class AuthResumed extends AuthEvent {
+  const AuthResumed();
+}
+
 class AuthRefreshSession extends AuthEvent {
   const AuthRefreshSession();
 }
 
-// States
 abstract class AuthState {
   const AuthState();
 }
@@ -83,7 +87,26 @@ class Unauthenticated extends AuthState {
 class AuthRequiresOtp extends AuthState {
   final String token;
   final List<dynamic> otpTypes;
-  const AuthRequiresOtp({required this.token, required this.otpTypes});
+  final bool rememberPassword;
+  final bool verifying;
+  final String? error;
+
+  const AuthRequiresOtp({
+    required this.token,
+    required this.otpTypes,
+    required this.rememberPassword,
+    this.verifying = false,
+    this.error,
+  });
+
+  AuthRequiresOtp withStatus({bool verifying = false, String? error}) =>
+      AuthRequiresOtp(
+        token: token,
+        otpTypes: otpTypes,
+        rememberPassword: rememberPassword,
+        verifying: verifying,
+        error: error,
+      );
 }
 
 class AuthError extends AuthState {
@@ -92,126 +115,164 @@ class AuthError extends AuthState {
 }
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
-  final AuthRepository _authRepository;
-  bool _isRefreshing = false;
+  final AuthRepository _repository;
+  Future<LoginResult?>? _refresh;
 
-  AuthBloc(this._authRepository) : super(const AuthInitial()) {
+  AuthBloc(this._repository) : super(const AuthInitial()) {
+    on<AuthResumed>(_onResumed);
     on<AuthStarted>(_onStarted);
-    on<AuthLoginRequested>(_onLoginRequested);
-    on<AuthLoginByDeviceRequested>(_onLoginByDeviceRequested);
-    on<AuthLogoutRequested>(_onLogoutRequested);
+    on<AuthLoginRequested>((event, emit) => _login(
+          emit,
+          () => _repository.login(
+            server: event.server,
+            connectHost: event.connectHost,
+            discover: true,
+            username: event.username,
+            password: event.password,
+            displayServer: event.displayServer,
+            rememberPassword: event.rememberPassword,
+          ),
+          rememberPassword: event.rememberPassword,
+        ));
+    on<AuthHistoryRequested>((event, emit) => _login(
+          emit,
+          () => _repository.loginFromHistory(event.history, discover: true),
+          rememberPassword: true,
+        ));
     on<AuthOtpVerified>(_onOtpVerified);
+    on<AuthOtpCancelled>((event, emit) {
+      final challenge = state;
+      if (challenge is! AuthRequiresOtp || challenge.verifying) return;
+      _repository.cancelOtp();
+      final previous = _repository.currentUser;
+      emit(previous == null
+          ? const Unauthenticated()
+          : Authenticated(user: previous));
+    });
+    on<AuthLogoutRequested>(_onLogoutRequested);
     on<AuthRefreshSession>(_onRefreshSession);
   }
 
-  void _onStarted(AuthStarted event, Emitter<AuthState> emit) async {
-    final isAuthenticated = await _authRepository.isAuthenticated();
-    if (isAuthenticated) {
-      emit(Authenticated(user: _authRepository.currentUser!));
-    } else {
-      emit(const Unauthenticated());
-    }
-  }
-
-  /// 用 device_token 登录：先尝试，失败 fallback 到账号密码
-  Future<void> _onLoginByDeviceRequested(
-    AuthLoginByDeviceRequested event,
-    Emitter<AuthState> emit,
-  ) async {
-    emit(const AuthLoading());
+  Future<void> _onStarted(AuthStarted event, Emitter<AuthState> emit) async {
     try {
-      final result = await _authRepository.loginByDevice(event.history);
-      emit(Authenticated(user: result.user!));
-    } on OtpRequiredException catch (e) {
-      // device_id 失效或被撤销 → 群晖返回 403 要求重新 OTP
-      // 直接切到 OTP 输入页（用户体验上跟首次登录走 OTP 一样）
-      SafeLog.debug('[AuthBloc] device_id 失效，需要重新 OTP');
-      emit(AuthRequiresOtp(
-        token: e.token,
-        otpTypes: e.otpTypes,
-      ));
+      final signedIn = await _repository.isAuthenticated();
+      emit(signedIn
+          ? Authenticated(user: _repository.currentUser!)
+          : const Unauthenticated());
     } catch (e) {
-      // 其他错误（网络等）
-      SafeLog.debug('[AuthBloc] device_token 登录失败: $e');
-      emit(AuthError(
-        message: '登录失败：${e.toString()}',
-      ));
+      emit(_restoreError(e));
     }
   }
 
-  void _onLoginRequested(AuthLoginRequested event, Emitter<AuthState> emit) async {
-    emit(const AuthLoading());
-    try {
-      final result = await _authRepository.login(
-        server: event.server,
-        username: event.username,
-        password: event.password,
-        displayServer: event.displayServer,
-      );
+  AuthError _restoreError(Object error) {
+    final hint = SynologyErrorHelper.message(error);
+    return AuthError(message: hint.contains('重新登录') ? hint : '$hint。请重新登录');
+  }
 
-      if (result.requiresOtp) {
-        emit(AuthRequiresOtp(
-          token: result.token!,
-          otpTypes: result.otpTypes ?? [],
-        ));
-      } else {
-        emit(Authenticated(user: result.user!));
+  bool _checking = false;
+  Future<void> _onResumed(AuthResumed event, Emitter<AuthState> emit) async {
+    final active = state;
+    if (active is! Authenticated || _checking || _refresh != null) return;
+    _checking = true;
+    try {
+      await _repository.verifySession();
+    } catch (e) {
+      if (emit.isDone || state != active || _refresh != null) return;
+      emit(const AuthLoading());
+      try {
+        await _repository.discardSession();
+        emit(_restoreError(e));
+      } catch (_) {
+        emit(const AuthError(message: '无法清除本地会话，请检查安全存储'));
       }
-    } on DioException catch (e) {
-      final message = e.error?.toString() ?? '网络错误，请稍后重试';
-      emit(AuthError(message: message));
-    } catch (e) {
-      emit(AuthError(message: e.toString()));
+    } finally {
+      _checking = false;
     }
   }
 
-  void _onOtpVerified(AuthOtpVerified event, Emitter<AuthState> emit) async {
+  Future<({bool success, String message})> probe(NasAddress address) async {
+    try {
+      final target = await _repository.testConnection(address);
+      return (success: true, message: target);
+    } catch (e) {
+      return (success: false, message: _message(e));
+    }
+  }
+
+  String _message(Object error) {
+    if (error is DioException) return connectionError(error);
+    if (error is FormatException) return '请检查服务器地址和本地登录信息';
+    if (error is NasNotice) return error.message;
+    return '登录失败，请检查本地安全存储和 NAS 设置';
+  }
+
+  Future<void> _login(
+    Emitter<AuthState> emit,
+    Future<LoginResult> Function() request, {
+    required bool rememberPassword,
+  }) async {
+    if (state is AuthLoading || state is AuthRequiresOtp) return;
     emit(const AuthLoading());
     try {
-      final user = await _authRepository.verifyOtp(
-        token: event.token,
+      await _refresh;
+      final result = await request();
+      emit(_loginState(result, rememberPassword: rememberPassword));
+    } catch (e) {
+      emit(AuthError(message: _message(e)));
+    }
+  }
+
+  AuthState _loginState(LoginResult result, {required bool rememberPassword}) {
+    if (!result.requiresOtp) return Authenticated(user: result.user!);
+    return AuthRequiresOtp(
+      token: result.token ?? '',
+      otpTypes: result.otpTypes ?? const [],
+      rememberPassword: rememberPassword,
+    );
+  }
+
+  Future<void> _onOtpVerified(
+      AuthOtpVerified event, Emitter<AuthState> emit) async {
+    final challenge = state;
+    if (challenge is! AuthRequiresOtp || challenge.verifying) return;
+    emit(challenge.withStatus(verifying: true));
+    try {
+      final user = await _repository.verifyOtp(
+        token: challenge.token,
         otp: event.otp,
         trustDevice: event.trustDevice,
       );
       emit(Authenticated(user: user));
     } catch (e) {
-      emit(AuthError(message: e.toString()));
+      emit(challenge.withStatus(error: _message(e)));
     }
   }
 
-  void _onLogoutRequested(AuthLogoutRequested event, Emitter<AuthState> emit) async {
-    await _authRepository.logout();
-    emit(const Unauthenticated());
-  }
-
-  /// SID 过期后静默重登录
-  /// 不显示 loading（避免闪烁），成功后直接 emit Authenticated
-  /// 失败则 emit Unauthenticated 让用户手动登录
-  Future<void> _onRefreshSession(
-    AuthRefreshSession event,
-    Emitter<AuthState> emit,
-  ) async {
-    // 防并发去重：多个 BLoC 同时收到 119 过期时，仅执行一次静默重登录
-    if (_isRefreshing) {
-      SafeLog.debug('[AuthBloc] 静默重登录正在进行中，跳过重复请求');
-      return;
-    }
-    _isRefreshing = true;
-    SafeLog.debug('[AuthBloc] 尝试静默重登录...');
+  Future<void> _onLogoutRequested(
+      AuthLogoutRequested event, Emitter<AuthState> emit) async {
+    emit(const AuthLoading());
     try {
-      final success = await _authRepository.refreshSession();
-      if (success && _authRepository.currentUser != null) {
-        SafeLog.debug('[AuthBloc] 静默重登录成功');
-        emit(Authenticated(user: _authRepository.currentUser!));
-      } else {
-        SafeLog.debug('[AuthBloc] 静默重登录失败，需要手动登录');
-        emit(const Unauthenticated());
-      }
-    } catch (e) {
-      SafeLog.debug('[AuthBloc] 静默重登录异常: $e');
+      // 等待正在写入的刷新结果，避免退出后又恢复会话。
+      await _refresh;
+      await _repository.logout();
       emit(const Unauthenticated());
+    } catch (_) {
+      emit(const AuthError(message: '无法清除本地会话，请检查安全存储'));
+    }
+  }
+
+  Future<void> _onRefreshSession(
+      AuthRefreshSession event, Emitter<AuthState> emit) async {
+    if (state is! Authenticated || _refresh != null || _checking) return;
+    _refresh = _repository.refreshSession().catchError((_) => null);
+    try {
+      final result = await _refresh;
+      if (state is! Authenticated) return;
+      emit(result == null
+          ? const Unauthenticated()
+          : _loginState(result, rememberPassword: true));
     } finally {
-      _isRefreshing = false;
+      _refresh = null;
     }
   }
 }

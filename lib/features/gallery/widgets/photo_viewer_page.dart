@@ -1,15 +1,23 @@
+import '../../../shared/widgets/glass.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import '../../../app/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/auth/bloc/auth_bloc.dart';
+import '../../../core/utils/session_error_helper.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
+import 'media_video.dart';
 
 import '../../../core/gallery/models/photo_item.dart';
-import '../../../shared/widgets/syno_thumbnail.dart';
+import '../../../core/api/web_proxy_helper.dart';
+import '../../../core/utils/platform_download.dart';
+import 'full_photo.dart';
 
 /// 照片查看器页面
 ///
 /// - 支持左右滑动切换照片（功能 4.6）
 /// - 视频文件使用 video_player 播放（功能 4.14）
-/// - 共享按钮复制照片直链到剪贴板（功能 4.15）
+/// - 共享按钮创建限时共享链接（功能 4.15）
 class PhotoViewerPage extends StatefulWidget {
   final List<PhotoItem> photos;
   final int initialIndex;
@@ -18,7 +26,14 @@ class PhotoViewerPage extends StatefulWidget {
   /// 删除当前照片（由外层处理仓库调用与列表刷新），null 时隐藏删除入口
   final Future<void> Function(PhotoItem photo)? onDelete;
 
+  final Future<String> Function(PhotoItem)? onShare;
+  final Future<void> Function(PhotoItem, bool)? onFavorite;
+  final Future<void> Function(PhotoItem, String)? onDescribe;
   const PhotoViewerPage({
+    this.onShare,
+    this.onFavorite,
+    this.onDescribe,
+    super.key,
     required this.photos,
     required this.initialIndex,
     required this.buildOriginalUrl,
@@ -32,125 +47,98 @@ class PhotoViewerPage extends StatefulWidget {
 class PhotoViewerPageState extends State<PhotoViewerPage> {
   late PageController _pageController;
   late int _currentIndex;
-  VideoPlayerController? _videoController;
-
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
     _pageController = PageController(initialPage: widget.initialIndex);
-    // 首帧后再初始化视频，避免在 build 期间触发 setState
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _prepareVideo(_currentIndex);
-    });
   }
 
   @override
   void dispose() {
-    _videoController?.dispose();
     _pageController.dispose();
     super.dispose();
   }
 
   PhotoItem get _currentPhoto => widget.photos[_currentIndex];
 
-  /// 当前页是视频时初始化播放器，否则清理上一个播放器
-  Future<void> _prepareVideo(int index) async {
-    await _videoController?.dispose();
-    _videoController = null;
-    if (!mounted) return;
-
-    final photo = widget.photos[index];
-    if (!photo.isVideo) {
-      setState(() {});
-      return;
-    }
-
-    final controller = VideoPlayerController.networkUrl(
-      Uri.parse(widget.buildOriginalUrl(photo)),
-    );
-    _videoController = controller;
-    try {
-      await controller.initialize();
-    } catch (e) {
-      // 视频初始化失败时保留占位，不阻断界面
-    }
-    if (mounted) setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+      backgroundColor: colors.surface,
+      appBar: GlassBar(
         title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               _currentPhoto.name,
-              style: const TextStyle(fontSize: 14),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             Text(
               '${_currentIndex + 1} / ${widget.photos.length}',
-              style: const TextStyle(fontSize: 11, color: Colors.white70),
+              style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
             ),
           ],
         ),
         actions: [
-          // 共享：复制照片直链（功能 4.15）
-          IconButton(
-            icon: const Icon(Icons.share),
-            onPressed: () => _shareCurrentPhoto(context),
-          ),
+          // 共享：创建限时共享链接（功能 4.15）
+          if (widget.onShare != null)
+            IconButton(
+              tooltip: context.tr('共享'),
+              icon: const Icon(CupertinoIcons.square_arrow_up),
+              onPressed: () => _shareCurrentPhoto(context),
+            ),
         ],
       ),
-      body: PageView.builder(
-        controller: _pageController,
-        itemCount: widget.photos.length,
-        onPageChanged: (index) {
-          setState(() => _currentIndex = index);
-          _prepareVideo(index);
-        },
-        itemBuilder: (context, index) {
-          final photo = widget.photos[index];
-          if (photo.isVideo) {
-            return _buildVideoView();
-          }
-          return Center(
-            child: InteractiveViewer(
-              minScale: 0.5,
-              maxScale: 4.0,
-              child: SynoThumbnail(
-                thumbnailUrl: widget.buildOriginalUrl(photo),
-                fit: BoxFit.contain,
-                placeholder: const Center(
-                  child: CircularProgressIndicator(color: Colors.white),
-                ),
-                errorWidget: const Center(
-                  child: Icon(Icons.broken_image, color: Colors.white, size: 48),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-      bottomNavigationBar: Container(
-        color: Colors.black,
-        padding: const EdgeInsets.all(16),
-        child: SafeArea(
+      body: ColoredBox(
+          color: const Color(0xff050810),
+          child: PageView.builder(
+            controller: _pageController,
+            itemCount: widget.photos.length,
+            onPageChanged: (index) {
+              setState(() => _currentIndex = index);
+            },
+            itemBuilder: (context, index) {
+              final photo = widget.photos[index];
+              if (index != _currentIndex && photo.isVideo) {
+                return const SizedBox.shrink();
+              }
+              final url = widget.buildOriginalUrl(photo);
+              return photo.isVideo
+                  ? MediaVideo(key: ValueKey(index), url: url)
+                  : FullPhoto(
+                      key: ValueKey(index),
+                      original: url,
+                      preview: photo.thumbnailUrl);
+            },
+          )),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+        child: GlassPanel(
+          blur: true,
+          radius: 38,
+          padding: const EdgeInsets.symmetric(vertical: 11),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _buildActionButton(Icons.favorite_border, '收藏',
-                  onTap: (_) => _showComingSoon(context, '收藏')),
-              _buildActionButton(Icons.edit, '编辑',
-                  onTap: (_) => _showComingSoon(context, '编辑')),
+              _buildActionButton(
+                  CupertinoIcons.arrow_down_to_line_alt, context.tr('下载'),
+                  onTap: (_) => _download()),
+              if (widget.onFavorite != null)
+                _buildActionButton(CupertinoIcons.heart, context.tr('收藏'),
+                    onTap: (_) => _favorite()),
+              if (widget.onDescribe != null)
+                _buildActionButton(
+                    CupertinoIcons.pencil_circle, context.tr('说明'),
+                    onTap: (_) => _describe()),
               if (widget.onDelete != null)
-                _buildActionButton(Icons.delete_outline, '删除',
+                _buildActionButton(CupertinoIcons.trash, context.tr('删除'),
                     onTap: (ctx) => _confirmDelete(ctx)),
-              _buildActionButton(Icons.info_outline, '详情',
+              _buildActionButton(CupertinoIcons.info_circle, context.tr('详情'),
                   onTap: (_) => _showPhotoInfo(context)),
             ],
           ),
@@ -159,98 +147,152 @@ class PhotoViewerPageState extends State<PhotoViewerPage> {
     );
   }
 
-  /// 视频播放视图（功能 4.14）
-  Widget _buildVideoView() {
-    final controller = _videoController;
-    if (controller == null || !controller.value.isInitialized) {
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
-      );
+  Future<void> _perform(Future<void> Function() action, String result) async {
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      if (SynologyErrorHelper.isSessionExpired(e)) {
+        context.read<AuthBloc>().add(const AuthRefreshSession());
+        return;
+      }
+      result = context.tr('操作失败，请检查 Photos 版本和访问权限');
     }
-    return Center(
-      child: AspectRatio(
-        aspectRatio: controller.value.aspectRatio,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            VideoPlayer(controller),
-            IconButton(
-              icon: Icon(
-                controller.value.isPlaying
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_filled,
-                size: 56,
-                color: Colors.white70,
-              ),
-              onPressed: () {
-                setState(() {
-                  if (controller.value.isPlaying) {
-                    controller.pause();
-                  } else {
-                    controller.play();
-                  }
-                });
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result)));
+    }
   }
 
-  /// 共享当前照片：复制直链到剪贴板
-  Future<void> _shareCurrentPhoto(BuildContext context) async {
-    final url = widget.buildOriginalUrl(_currentPhoto);
-    await Clipboard.setData(ClipboardData(text: url));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('照片链接已复制到剪贴板')),
-      );
+  Future<void> _download() async {
+    final photo = _currentPhoto;
+    await _perform(() async {
+      await triggerDownload(
+          url: WebProxyHelper.wrapIfWeb(widget.buildOriginalUrl(photo)),
+          fileName: photo.name);
+    }, context.tr('已提交下载'));
+  }
+
+  Future<void> _favorite() async {
+    final photo = _currentPhoto;
+    final value = await showModalBottomSheet<bool>(
+        context: context,
+        builder: (ctx) => SafeArea(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                  title: Text(context.tr('加入收藏')),
+                  onTap: () => Navigator.pop(ctx, true)),
+              ListTile(
+                  title: Text(context.tr('取消收藏')),
+                  onTap: () => Navigator.pop(ctx, false)),
+            ])));
+    if (value != null && mounted) {
+      await _perform(
+          () => widget.onFavorite!(photo, value), context.tr('收藏已更新'));
     }
+  }
+
+  Future<void> _describe() async {
+    final photo = _currentPhoto;
+    var text = '';
+    final value = await showDialog<String>(
+        context: context,
+        builder: (ctx) => GlassAlert(
+                title: Text(context.tr('替换照片说明')),
+                content: TextField(
+                    decoration:
+                        InputDecoration(hintText: context.tr('保存后将替换原说明')),
+                    onChanged: (v) => text = v),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(context.tr('取消'))),
+                  FilledButton(
+                      onPressed: () {
+                        if (text.trim().isNotEmpty) {
+                          Navigator.pop(ctx, text.trim());
+                        }
+                      },
+                      child: Text(context.tr('保存')))
+                ]));
+    if (value != null && mounted) {
+      await _perform(
+          () => widget.onDescribe!(photo, value), context.tr('说明已更新'));
+    }
+  }
+
+  Future<void> _shareCurrentPhoto(BuildContext context) async {
+    final photo = _currentPhoto;
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => GlassAlert(
+                title: Text(context.tr('创建共享链接？')),
+                content: Text(context.english
+                    ? 'Anyone with the link can access “${photo.name}” for 7 days. You can revoke the link in Files.'
+                    : '任何获得链接的人均可访问「${photo.name}」。有效期为 7 天，可在文件页撤销。'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(context.tr('取消'))),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(context.tr('创建并复制')))
+                ]));
+    if (ok != true || !context.mounted) return;
+    final success = context.tr('已复制共享链接');
+    await _perform(() async {
+      final url = await widget.onShare!(photo);
+      await Clipboard.setData(ClipboardData(text: url));
+    }, success);
   }
 
   Widget _buildActionButton(IconData icon, String label,
       {void Function(BuildContext)? onTap}) {
-    return InkWell(
+    return Expanded(
+        child: InkWell(
+      borderRadius: BorderRadius.circular(22),
       onTap: onTap == null ? null : () => onTap(context),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: Colors.white, size: 24),
+          Icon(icon,
+              color: icon == CupertinoIcons.trash
+                  ? Theme.of(context).colorScheme.error
+                  : Theme.of(context).colorScheme.onSurface,
+              size: 23),
           const SizedBox(height: 4),
           Text(
             label,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelMedium,
           ),
         ],
       ),
-    );
-  }
-
-  void _showComingSoon(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$feature 功能开发中')),
-    );
+    ));
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
     final photo = _currentPhoto;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除照片'),
-        content: Text('确定要删除「${photo.name}」吗？此操作不可恢复。'),
+      builder: (ctx) => GlassAlert(
+        title: Text(context.tr('删除照片')),
+        content: Text(context.english
+            ? 'Permanently delete “${photo.name}”?'
+            : '确定要删除「${photo.name}」吗？此操作不可恢复。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFEF4444),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -267,8 +309,12 @@ class PhotoViewerPageState extends State<PhotoViewerPage> {
       }
     } catch (e) {
       if (context.mounted) {
+        if (SynologyErrorHelper.isSessionExpired(e)) {
+          context.read<AuthBloc>().add(const AuthRefreshSession());
+          return;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('删除失败: $e')),
+          SnackBar(content: Text('删除失败。${SynologyErrorHelper.message(e)}')),
         );
       }
     }
@@ -279,26 +325,28 @@ class PhotoViewerPageState extends State<PhotoViewerPage> {
     final taken = photo.takenDate;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('照片详情'),
+      builder: (ctx) => GlassAlert(
+        title: Text(context.tr('照片详情')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _infoRow('文件名', photo.name),
-            _infoRow('类型', photo.isVideo ? '视频' : '照片'),
+            _infoRow(context.tr('文件名'), photo.name),
+            _infoRow(context.tr('类型'),
+                photo.isVideo ? context.tr('视频') : context.tr('照片')),
             if (photo.fileSize != null)
-              _infoRow('大小', _formatFileSize(photo.fileSize!)),
+              _infoRow(context.tr('大小'), _formatFileSize(photo.fileSize!)),
             if (photo.width != null && photo.height != null)
-              _infoRow('分辨率', '${photo.width} × ${photo.height}'),
-            if (taken != null) _infoRow('拍摄时间', taken.toString().split('.').first),
+              _infoRow(context.tr('分辨率'), '${photo.width} × ${photo.height}'),
+            if (taken != null)
+              _infoRow(context.tr('拍摄时间'), taken.toString().split('.').first),
             _infoRow('ID', photo.id),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
+            child: Text(context.tr('关闭')),
           ),
         ],
       ),

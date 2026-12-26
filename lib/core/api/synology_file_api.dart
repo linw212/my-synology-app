@@ -3,55 +3,24 @@ part of 'synology_api.dart';
 mixin _SynologyFileApiMixin on _SynologyApiBase {
   // ===== File Station 接口 =====
 
-  Future<Map<String, dynamic>> getFileInfo({
-    required String sid,
-    String? server,
-  }) async {
-    // 构建 URL
-    String fullUrl;
-    if (kIsWeb) {
-      // Web 平台使用 CORS 代理
-      final queryString = {
-        'api': 'SYNO.FileStation.Info',
-        'version': '2',
-        'method': 'get',
-        '_sid': sid,
-      }.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
-      fullUrl = '$_proxyUrl/?url=${Uri.encodeComponent('${server ?? ''}/webapi/entry.cgi?$queryString')}';
-      
-      final proxyDio = Dio()..transformer = JsonTransformer();
-      final response = await proxyDio.get(fullUrl);
-      
-      if (response.data['success'] == true) {
-        return response.data['data'];
-      }
-      throw Exception('获取文件信息失败');
-    } else {
-      // 移动端直接请求
-      _dio.options.baseUrl = '$server/webapi';
-      final response = await _dio.get(
-        '/entry.cgi',
-        queryParameters: {
-          'api': 'SYNO.FileStation.Info',
-          'version': '2',
-          'method': 'get',
-          '_sid': sid,
-        },
-      );
-
-      if (response.data['success'] == true) {
-        return response.data['data'];
-      }
-
-      throw Exception('获取文件信息失败');
-    }
+  Future<Map<String, dynamic>> getFileInfo(
+      {required String sid, required String server}) async {
+    final response = await _dio
+        .get('${_normalizeServer(server)}/webapi/entry.cgi', queryParameters: {
+      'api': 'SYNO.FileStation.Info',
+      'version': '2',
+      'method': 'get',
+      '_sid': sid
+    });
+    if (response.data['success'] == true) return response.data['data'];
+    throw Exception('获取文件信息失败: ${response.data["error"]?["code"]}');
   }
 
   /// 获取存储空间使用情况（卷容量）
   /// 实测可用 API: SYNO.Storage.CGI.Storage，method=load_info
   /// 返回 data.volumes[]，每个元素含 size.total/size.used/...（注意 size 是字符串！）
   /// 之前用 SYNO.CMS.Storage.Volume list 会返回 VMM 集群内其他机器（如 nas-vm）的数据，不是本机 DS220+
-  Future<List<Map<String, dynamic>>> getStorageUsage({
+  Future<Map<String, dynamic>> getStorageInfo({
     required String server,
     required String sid,
   }) async {
@@ -67,19 +36,20 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+      response =
+          await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
       final data = response.data['data'] as Map<String, dynamic>? ?? {};
-      final volumes = (data['volumes'] as List?) ?? const [];
-      return volumes.cast<Map<String, dynamic>>();
+      return data;
     }
     final errorCode = response.data['error']?['code'];
     throw Exception('获取存储空间失败: $errorCode');
@@ -101,20 +71,22 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
       'api': 'SYNO.FileStation.List',
       'version': '2',
       'method': 'list_share',
-      'additional': '["volume_status"]',
+      'additional': '["real_path","volume_status"]',
       '_sid': sid,
     };
 
     Response response;
     if (kIsWeb) {
       final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+      response =
+          await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -126,76 +98,21 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     throw Exception('获取共享文件夹卷状态失败: $errorCode');
   }
 
-  /// 获取硬盘信息（温度、健康状态等）
-  /// API: SYNO.Storage.CGI.Storage, method=load_info
+  Future<List<Map<String, dynamic>>> getStorageUsage({
+    required String server,
+    required String sid,
+  }) async =>
+      ((await getStorageInfo(server: server, sid: sid))['volumes'] as List? ??
+              const [])
+          .cast<Map<String, dynamic>>();
+
   Future<List<Map<String, dynamic>>> getDiskInfo({
     required String server,
     required String sid,
-  }) async {
-    final normalizedServer = _normalizeServer(server);
-    final baseUrl = '$normalizedServer/webapi';
-    final queryParams = {
-      'api': 'SYNO.Storage.CGI.Storage',
-      'version': '1',
-      'method': 'load_info',
-      '_sid': sid,
-    };
-
-    Response response;
-    if (kIsWeb) {
-      final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
-          .join('&');
-      final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
-    } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
-    }
-
-    if (response.data['success'] == true) {
-      final data = response.data['data'] as Map<String, dynamic>? ?? {};
-      final disks = (data['disks'] as List?) ?? const [];
-      return disks.cast<Map<String, dynamic>>();
-    }
-    return [];
-  }
-
-  /// 获取网络接口信息
-  /// API: SYNO.Core.Network, method=report, version=1
-  Future<List<Map<String, dynamic>>> getNetworkInterfaces({
-    required String server,
-    required String sid,
-  }) async {
-    final normalizedServer = _normalizeServer(server);
-    final baseUrl = '$normalizedServer/webapi';
-    final queryParams = {
-      'api': 'SYNO.Core.Network',
-      'version': '1',
-      'method': 'report',
-      '_sid': sid,
-      'type': 'all',
-    };
-
-    Response response;
-    if (kIsWeb) {
-      final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
-          .join('&');
-      final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
-    } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
-    }
-
-    if (response.data['success'] == true) {
-      final data = response.data['data'] as Map<String, dynamic>? ?? {};
-      final interfaces = (data['interface'] as List?) ?? const [];
-      return interfaces.cast<Map<String, dynamic>>();
-    }
-    return [];
-  }
+  }) async =>
+      ((await getStorageInfo(server: server, sid: sid))['disks'] as List? ??
+              const [])
+          .cast<Map<String, dynamic>>();
 
   Future<Map<String, dynamic>> listSharedFolders({
     required String server,
@@ -218,13 +135,15 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+      response =
+          await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -262,13 +181,15 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+      response =
+          await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -297,7 +218,7 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     );
 
     if (response.data['success'] != true) {
-      throw Exception('创建文件夹失败');
+      throw Exception('创建文件夹失败: ${response.data['error']?['code']}');
     }
   }
 
@@ -360,16 +281,25 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     required String path,
     String size = 'medium',
   }) {
-    return '$server/webapi/entry.cgi?api=SYNO.FileStation.Thumb&version=2&method=get&_sid=$sid&path=$path&size=$size';
+    return '$server/webapi/entry.cgi?api=SYNO.FileStation.Thumb&version=2&method=get&_sid=$sid&path=${Uri.encodeComponent(path)}&size=$size';
   }
 
   String getDownloadUrl({
     required String server,
     required String sid,
     required String path,
+    List<String>? paths,
   }) {
-    // path 需 URL 编码，否则含空格/中文等特殊字符的路径会破坏请求
-    return '$server/webapi/entry.cgi?api=SYNO.FileStation.Download&version=2&method=download&_sid=$sid&path=${Uri.encodeComponent(path)}';
+    final target = Uri.parse('${_normalizeServer(server)}/webapi/entry.cgi')
+        .replace(queryParameters: {
+      'api': 'SYNO.FileStation.Download',
+      'version': '2',
+      'method': 'download',
+      '_sid': sid,
+      'path': jsonEncode(paths ?? [path]),
+      'mode': 'download',
+    });
+    return WebProxyHelper.wrapIfWeb(target.toString());
   }
 
   /// 上传文件到 NAS
@@ -378,13 +308,15 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
   /// 认证/接口参数必须放 query string（_sid 在 multipart 表单里会被
   /// NAS 忽略并返回 119）。multipart 体手工构造（dio FormData 的
   /// boundary 形态在该 NAS 上返回 407，手工格式经真机验证可用）。
-  /// FileStation 的 path 值需要字面双引号包裹（DSM 解析约定）。
+  /// multipart 的 path 字段直接传入目录路径。
   Future<void> upload({
     required String server,
     required String sid,
     required String destFolderPath,
     required String fileName,
     required List<int> fileBytes,
+    ProgressCallback? onProgress,
+    CancelToken? cancelToken,
     bool overwrite = false,
   }) async {
     final normalizedServer = _normalizeServer(server);
@@ -392,6 +324,13 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     final targetUrl =
         '$baseUrl/entry.cgi?api=SYNO.FileStation.Upload&version=2&method=upload&_sid=$sid';
 
+    if (fileName.isEmpty ||
+        fileName == '.' ||
+        fileName == '..' ||
+        RegExp(r'[\\/\r\n\x00]').hasMatch(fileName)) {
+      throw const FormatException('无效文件名');
+    }
+    final encodedName = fileName.replaceAll('"', '%22');
     final boundary =
         '----dsmsyn${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
     final body = BytesBuilder();
@@ -405,31 +344,18 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     field('path', destFolderPath);
     field('overwrite', overwrite.toString());
     body.add(utf8.encode('--$boundary\r\n'
-        'Content-Disposition: form-data; name="file"; filename="$fileName"\r\n'
+        'Content-Disposition: form-data; name="file"; filename="$encodedName"\r\n'
         'Content-Type: application/octet-stream\r\n'
         '\r\n'));
     body.add(fileBytes);
     body.add(utf8.encode('\r\n--$boundary--\r\n'));
 
-    Response response;
-    if (kIsWeb) {
-      // Web 平台经 CORS 代理上传：代理对请求体是字节级管道透传
-      response = await _dio.post(
-        '$_proxyUrl/?url=${Uri.encodeComponent(targetUrl)}',
-        data: body.toBytes(),
-        options: Options(headers: {
-          'Content-Type': 'multipart/form-data; boundary=$boundary',
-        }),
-      );
-    } else {
-      response = await _dio.post(
-        targetUrl,
-        data: body.toBytes(),
-        options: Options(headers: {
-          'Content-Type': 'multipart/form-data; boundary=$boundary',
-        }),
-      );
-    }
+    final response = await _dio.post(WebProxyHelper.wrapIfWeb(targetUrl),
+        data: body.takeBytes(),
+        onSendProgress: onProgress,
+        cancelToken: cancelToken,
+        options:
+            Options(contentType: 'multipart/form-data; boundary=$boundary'));
 
     if (response.data is String) {
       // 某些 NAS 返回 text/plain，需要手动解析
@@ -443,6 +369,15 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
   }
 
   // ===== 文件共享链接 =====
+
+  String _expiry(int days) {
+    if (days <= 0) return '0';
+    final now = DateTime.now();
+    return jsonEncode(DateTime(now.year, now.month, now.day + days)
+        .toIso8601String()
+        .split('T')
+        .first);
+  }
 
   /// 创建文件共享链接
   /// API: SYNO.FileStation.Sharing, method=create
@@ -460,27 +395,42 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
       'version': '3',
       'method': 'create',
       '_sid': sid,
-      'path': path,
+      'path': jsonEncode(path),
     };
 
     if (password != null && password.isNotEmpty) {
       queryParams['password'] = password;
     }
-    if (validDays > 0) {
-      queryParams['valid_days'] = validDays.toString();
-    }
+    if (validDays > 0) queryParams['date_expired'] = _expiry(validDays);
     if (expiredDate && date != null) {
-      queryParams['expired_date'] = 'true';
-      queryParams['date'] = date;
+      queryParams['date_expired'] = jsonEncode(date);
     }
 
-    final response = await _dio.get(
-      '${_normalizeServer(server)}/webapi/entry.cgi',
-      queryParameters: queryParams,
+    final response = await _dio.post(
+      WebProxyHelper.wrapIfWeb('${_normalizeServer(server)}/webapi/entry.cgi'),
+      data: queryParams,
+      options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-
     if (response.data['success'] == true) {
-      return response.data['data'] ?? {};
+      final data = response.data['data'];
+      final links = data?['links'];
+      final link = links is List && links.isNotEmpty ? links.first : data;
+      if (link is Map<String, dynamic> &&
+          link['url'] is String &&
+          (link['url'] as String).isNotEmpty) {
+        final url = link['url'] as String;
+        final uri = Uri.tryParse(url);
+        if (uri == null ||
+            !['https', 'http'].contains(uri.scheme) ||
+            uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty ||
+            uri.queryParameters.containsKey('_sid') ||
+            (sid.isNotEmpty && url.contains(sid))) {
+          throw Exception('共享链接无效，请检查 NAS 返回信息');
+        }
+        return link;
+      }
+      throw Exception('未返回共享链接，请检查共享权限');
     }
     throw Exception('创建共享链接失败: ${response.data['error']?['code']}');
   }
@@ -488,9 +438,10 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
   /// 获取文件共享链接列表
   /// API: SYNO.FileStation.Sharing, method=list
   Future<Map<String, dynamic>> listSharingLinks({
+    required String server,
     required String sid,
     int offset = 0,
-    int limit = -1,
+    int limit = 0,
   }) async {
     final queryParams = <String, String>{
       'api': 'SYNO.FileStation.Sharing',
@@ -502,7 +453,7 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     };
 
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: queryParams,
     );
 
@@ -540,6 +491,7 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
   /// 清除所有过期共享链接
   /// API: SYNO.FileStation.Sharing, method=clear_invalid
   Future<void> clearExpiredSharingLinks({
+    required String server,
     required String sid,
   }) async {
     final queryParams = <String, String>{
@@ -550,7 +502,7 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     };
 
     final response = await _dio.get(
-      '/entry.cgi',
+      '${_normalizeServer(server)}/webapi/entry.cgi',
       queryParameters: queryParams,
     );
 
@@ -562,6 +514,7 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
   /// 编辑共享链接
   /// API: SYNO.FileStation.Sharing, method=edit
   Future<void> editSharingLink({
+    required String server,
     required String sid,
     required String linkId,
     String? password,
@@ -580,26 +533,19 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     if (password != null) {
       queryParams['password'] = password;
     }
-    if (validDays != null) {
-      queryParams['valid_days'] = validDays.toString();
-    }
-    if (expiredDate != null) {
-      queryParams['expired_date'] = expiredDate.toString();
-    }
-    if (date != null) {
-      queryParams['date'] = date;
-    }
-
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: queryParams,
-    );
+    if (validDays != null) queryParams['date_expired'] = _expiry(validDays);
+    if (expiredDate == false) queryParams['date_expired'] = '0';
+    if (date != null) queryParams['date_expired'] = jsonEncode(date);
+    final response = await _dio.post(
+        WebProxyHelper.wrapIfWeb(
+            '${_normalizeServer(server)}/webapi/entry.cgi'),
+        data: queryParams,
+        options: Options(contentType: Headers.formUrlEncodedContentType));
 
     if (response.data['success'] != true) {
       throw Exception('编辑共享链接失败: ${response.data['error']?['code']}');
     }
   }
-
 
   // ===== 文件搜索接口 =====
 
@@ -625,12 +571,14 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final query = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
+      response = await _dio.get(
+          '$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -662,12 +610,14 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final query = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
+      response = await _dio.get(
+          '$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -677,104 +627,71 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
   }
 
   /// 复制文件/文件夹
-  /// API: SYNO.FileStation.Copy, method=start
-  Future<String> copy({
+  Future<String> copyMove({
+    required String server,
     required String sid,
     required List<String> paths,
     required String destFolder,
-    bool overwrite = false,
-    bool skip = false,
+    required bool move,
   }) async {
-    final queryParams = <String, String>{
-      'api': 'SYNO.FileStation.Copy',
-      'version': '2',
-      'method': 'start',
+    if (paths.isEmpty ||
+        paths.any((p) => destFolder == p || destFolder.startsWith('$p/'))) {
+      throw const FormatException('不能将文件夹放入其自身或子目录');
+    }
+    final response = await _dio.post(
+        WebProxyHelper.wrapIfWeb(
+            '${_normalizeServer(server)}/webapi/entry.cgi'),
+        options: Options(contentType: Headers.formUrlEncodedContentType),
+        data: {
+          'api': 'SYNO.FileStation.CopyMove',
+          'version': '3',
+          'method': 'start',
+          '_sid': sid,
+          'path': jsonEncode(paths),
+          'dest_folder_path': jsonEncode(destFolder),
+          'remove_src': move.toString(),
+          'accurate_progress': 'true',
+        });
+    final task = response.data['data']?['taskid'];
+    if (response.data['success'] != true || task == null) {
+      throw Exception('提交任务失败: ${response.data["error"]?["code"]}');
+    }
+    return task.toString();
+  }
+
+  Future<List<Map<String, dynamic>>> getBackgroundTasks(
+      {required String server, required String sid}) async {
+    final response = await _dio
+        .get('${_normalizeServer(server)}/webapi/entry.cgi', queryParameters: {
+      'api': 'SYNO.FileStation.BackgroundTask',
+      'version': '3',
+      'method': 'list',
       '_sid': sid,
-      'path': paths.join(','),
-      'dest_folder': destFolder,
-      'overwrite': overwrite.toString(),
-      'skip': skip.toString(),
-    };
-
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: queryParams,
-    );
-
-    if (response.data['success'] == true) {
-      return response.data['data']?['task_id'] as String? ?? '';
+      'limit': '0',
+      'sort_direction': 'desc',
+    });
+    if (response.data['success'] != true) {
+      throw Exception('获取后台任务失败: ${response.data["error"]?["code"]}');
     }
-    throw Exception('复制失败: ${response.data['error']?['code']}');
+    return (response.data['data']?['tasks'] as List? ?? const [])
+        .cast<Map<String, dynamic>>();
   }
 
-  /// 移动文件/文件夹
-  /// API: SYNO.FileStation.Move, method=start
-  Future<String> move({
-    required String sid,
-    required List<String> paths,
-    required String destFolder,
-    bool overwrite = false,
-    bool skip = false,
-  }) async {
-    final queryParams = <String, String>{
-      'api': 'SYNO.FileStation.Move',
-      'version': '2',
-      'method': 'start',
+  Future<void> stopBackgroundTask(
+      {required String server,
+      required String sid,
+      required String taskId}) async {
+    final response = await _dio
+        .get('${_normalizeServer(server)}/webapi/entry.cgi', queryParameters: {
+      'api': 'SYNO.FileStation.CopyMove',
+      'version': '3',
+      'method': 'stop',
       '_sid': sid,
-      'path': paths.join(','),
-      'dest_folder': destFolder,
-      'overwrite': overwrite.toString(),
-      'skip': skip.toString(),
-    };
-
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: queryParams,
-    );
-
-    if (response.data['success'] == true) {
-      return response.data['data']?['task_id'] as String? ?? '';
+      'taskid': taskId,
+    });
+    if (response.data['success'] != true) {
+      throw Exception('停止任务失败: ${response.data["error"]?["code"]}');
     }
-    throw Exception('移动失败: ${response.data['error']?['code']}');
-  }
-
-  /// 获取后台任务状态
-  /// API: SYNO.FileStation.BackgroundTask, method=list
-  Future<List<Map<String, dynamic>>> getBackgroundTasks({
-    required String sid,
-  }) async {
-    final response = await _dio.get(
-      '/entry.cgi',
-      queryParameters: {
-        'api': 'SYNO.FileStation.BackgroundTask',
-        'version': '1',
-        'method': 'list',
-        '_sid': sid,
-      },
-    );
-
-    if (response.data['success'] == true) {
-      final tasks = response.data['data']?['tasks'] as List? ?? const [];
-      return tasks.cast<Map<String, dynamic>>();
-    }
-    return [];
-  }
-
-  /// 停止后台任务
-  Future<void> stopBackgroundTask({
-    required String sid,
-    required String taskId,
-  }) async {
-    await _dio.get(
-      '/entry.cgi',
-      queryParameters: {
-        'api': 'SYNO.FileStation.BackgroundTask',
-        'version': '1',
-        'method': 'stop',
-        '_sid': sid,
-        'taskid': taskId,
-      },
-    );
   }
 
   /// 停止搜索任务
@@ -795,12 +712,14 @@ mixin _SynologyFileApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final query = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
+      response = await _dio.get(
+          '$_proxyUrl/?url=${Uri.encodeComponent('$baseUrl/entry.cgi?$query')}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] != true) {

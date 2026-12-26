@@ -1,28 +1,64 @@
+import 'package:flutter/services.dart' show HapticFeedback;
+import '../../../core/api/web_proxy_helper.dart';
+import '../../../core/utils/platform_download.dart';
+import '../../../shared/widgets/nas_problem.dart';
+import '../../../shared/widgets/glass.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import '../../../app/l10n.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/gallery/bloc/gallery_bloc.dart';
 import '../../../core/gallery/models/photo_item.dart';
 import '../../../shared/widgets/syno_thumbnail.dart';
 import '../widgets/photo_viewer_page.dart';
+import '../widgets/photo_folders.dart';
+import '../../../core/activity/activity_cubit.dart';
+import '../../../core/auth/bloc/auth_bloc.dart';
+import '../../../core/utils/session_error_helper.dart';
 
 class GalleryPage extends StatefulWidget {
-  const GalleryPage({super.key});
+  final ValueChanged<bool>? onSelectionChanged;
+  const GalleryPage({super.key, this.onSelectionChanged});
 
   @override
-  State<GalleryPage> createState() => _GalleryPageState();
+  State<GalleryPage> createState() => GalleryPageState();
 }
 
-class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStateMixin {
+class GalleryPageState extends State<GalleryPage>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final _personal = GlobalKey<PhotoFoldersState>();
+  final _shared = GlobalKey<PhotoFoldersState>();
+  bool handleBack() {
+    if (_isMultiSelectMode) {
+      _exitMultiSelect();
+      return true;
+    }
+    if ((_tab == 3 ? _shared : _personal).currentState?.goUp() == true) {
+      return true;
+    }
+    final bloc = context.read<GalleryBloc>();
+    if (_tab == 1 && bloc.state is GalleryAlbumPhotosLoaded) {
+      bloc.add(GalleryBackToAlbums());
+      return true;
+    }
+    if (_tab == 0 && bloc.state is GallerySearchLoaded) {
+      bloc.add(GalleryClearSearch());
+      return true;
+    }
+    if (_tab != 0) {
+      _tabController.animateTo(0);
+      return true;
+    }
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
-    // 共享 tab 暂未实现（需 Photos 共享空间 API），待支持后再加回
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(_onTabChanged);
   }
 
@@ -33,8 +69,23 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     super.dispose();
   }
 
+  Future<void> _reload() async {
+    final bloc = context.read<GalleryBloc>();
+    final done = bloc.stream
+        .firstWhere((s) => s is! GalleryLoading, orElse: () => bloc.state);
+    bloc.add(GalleryRefresh());
+    await done;
+  }
+
+  int _tab = 0;
   void _onTabChanged() {
-    if (_tabController.indexIsChanging) return;
+    if (_tab == _tabController.index) return;
+    if (_isMultiSelectMode) widget.onSelectionChanged?.call(false);
+    setState(() {
+      _tab = _tabController.index;
+      _isMultiSelectMode = false;
+      _selectedPhotoIds.clear();
+    });
     final bloc = context.read<GalleryBloc>();
     if (_tabController.index == 0) {
       bloc.add(GalleryLoadPhotos());
@@ -50,6 +101,9 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   /// 长按进入多选模式并选中该项
   void _enterMultiSelect(PhotoItem photo) {
+    if (_batchActive) return;
+    HapticFeedback.selectionClick();
+    widget.onSelectionChanged?.call(true);
     setState(() {
       _isMultiSelectMode = true;
       _selectedPhotoIds.add(photo.id);
@@ -58,10 +112,12 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   /// 点按切换选中状态；清空后自动退出多选模式
   void _toggleSelection(PhotoItem photo) {
+    if (_batchActive) return;
     setState(() {
       if (_selectedPhotoIds.contains(photo.id)) {
         _selectedPhotoIds.remove(photo.id);
         if (_selectedPhotoIds.isEmpty) {
+          widget.onSelectionChanged?.call(false);
           _isMultiSelectMode = false;
         }
       } else {
@@ -72,6 +128,11 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   /// 退出多选模式并清空选择
   void _exitMultiSelect() {
+    if (_batchActive) {
+      setState(() => _stopBatch = true);
+      return;
+    }
+    if (_isMultiSelectMode) widget.onSelectionChanged?.call(false);
     setState(() {
       _isMultiSelectMode = false;
       _selectedPhotoIds.clear();
@@ -101,48 +162,214 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     return BlocBuilder<GalleryBloc, GalleryState>(
       builder: (context, state) {
         return Scaffold(
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: false,
+          bottomNavigationBar: _isMultiSelectMode ? _selectionBar() : null,
           body: Column(
             children: [
               _buildHeader(context, state),
-              _buildTabBar(context),
+              if (!_isMultiSelectMode) _buildTabBar(context),
               Expanded(
                 child: TabBarView(
                   controller: _tabController,
+                  physics: _isMultiSelectMode
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
                   children: [
                     _buildPhotosTab(context, state),
                     _buildAlbumsTab(context, state),
+                    if (_tab == 2)
+                      PhotoFolders(key: _personal, shared: false)
+                    else
+                      const SizedBox.shrink(),
+                    if (_tab == 3)
+                      PhotoFolders(key: _shared, shared: true)
+                    else
+                      const SizedBox.shrink(),
                   ],
                 ),
               ),
             ],
-          ),
-          floatingActionButton: FloatingActionButton(
-            onPressed: () => _pickAndUploadPhotos(context),
-            backgroundColor: const Color(0xFF2563EB),
-            child: const Icon(Icons.add_photo_alternate, color: Colors.white),
           ),
         );
       },
     );
   }
 
+  bool _batchActive = false;
+  bool _stopBatch = false;
+  int _completed = 0;
+
+  Widget _selectionBar() {
+    final color = Theme.of(context).colorScheme;
+    return SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        child: GlassPanel(
+            radius: 32,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+            child: _batchActive
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(children: [
+                      Expanded(
+                          child: LinearProgressIndicator(
+                              value: _completed / _selectedPhotoIds.length)),
+                      const SizedBox(width: 12),
+                      Text('$_completed / ${_selectedPhotoIds.length}'),
+                      TextButton(
+                          onPressed: () => setState(() => _stopBatch = true),
+                          child: Text(context.tr('取消')))
+                    ]))
+                : Row(children: [
+                    for (final (icon, label, action)
+                        in <(IconData, String, VoidCallback)>[
+                      (
+                        CupertinoIcons.arrow_down_to_line_alt,
+                        '下载',
+                        () => _batch('download')
+                      ),
+                      (CupertinoIcons.heart, '收藏', () => _batch('favorite')),
+                      (
+                        CupertinoIcons.rectangle_stack_badge_plus,
+                        '添加相册',
+                        _chooseAlbum
+                      ),
+                      (CupertinoIcons.trash, '删除', () => _batch('delete')),
+                    ])
+                      Expanded(
+                          child: InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: action,
+                              child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 6),
+                                  child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(icon,
+                                            size: 23,
+                                            color: label == '删除'
+                                                ? color.error
+                                                : color.primary),
+                                        const SizedBox(height: 5),
+                                        FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(context.tr(label),
+                                                style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: label == '删除'
+                                                        ? color.error
+                                                        : color.primary)))
+                                      ]))))
+                  ])));
+  }
+
+  Future<void> _batch(String action) async {
+    if (_batchActive || _saving) return;
+    final bloc = context.read<GalleryBloc>();
+    final selected = {
+      for (final p in _collectPhotos(bloc.state))
+        if (_selectedPhotoIds.contains(p.id)) p.id: p
+    };
+    if (selected.isEmpty || selected.length != _selectedPhotoIds.length) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(context.english
+              ? 'List changed. Select items again.'
+              : '列表已变化，请重新选择')));
+      _exitMultiSelect();
+      return;
+    }
+    final count = selected.length;
+    if (action == 'delete') {
+      final yes = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => GlassAlert(
+                  title: Text(
+                      ctx.english ? 'Delete $count items?' : '删除选中的 $count 项？'),
+                  content: Text(ctx.english
+                      ? 'This deletes the originals from the NAS.'
+                      : '将从 NAS 图库中删除原文件，请确认已备份。'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(ctx.tr('取消'))),
+                    FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Theme.of(ctx).colorScheme.error),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(ctx.tr('删除')))
+                  ]));
+      if (yes != true || !mounted || bloc.isClosed) return;
+    }
+    setState(() {
+      _completed = 0;
+      _batchActive = true;
+      _stopBatch = false;
+    });
+    final succeeded = <String>{};
+    String? failure;
+    for (final item in selected.values) {
+      if (!mounted || bloc.isClosed || _stopBatch) break;
+      try {
+        switch (action) {
+          case 'download':
+            await triggerDownload(
+                url: WebProxyHelper.wrapIfWeb(item.originalUrl!),
+                fileName: item.name);
+          case 'favorite':
+            await bloc.repository
+                .favorite(bloc.server, bloc.sid, item.id, true);
+          case 'delete':
+            await bloc.repository.deletePhoto(
+                server: bloc.server, sid: bloc.sid, photoId: item.id);
+        }
+        succeeded.add(item.id);
+        if (mounted) setState(() => _completed++);
+      } catch (e) {
+        if (!mounted) return;
+        if (SynologyErrorHelper.isSessionExpired(e)) {
+          context.read<AuthBloc>().add(const AuthRefreshSession());
+        }
+        failure = SynologyErrorHelper.message(e);
+        break;
+      }
+    }
+    if (!mounted || bloc.isClosed) return;
+    setState(() {
+      _batchActive = false;
+      _selectedPhotoIds.removeAll(succeeded);
+    });
+    if (_selectedPhotoIds.isEmpty) _exitMultiSelect();
+    if (action == 'delete' && succeeded.isNotEmpty) bloc.add(GalleryRefresh());
+    final result = context.english
+        ? 'Completed $_completed of $count'
+        : '已完成 $_completed / $count 项';
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(failure == null ? result : '$result。$failure')));
+  }
+
   Widget _buildHeader(BuildContext context, GalleryState state) {
     // 多选模式：显示已选数量，并提供退出 / 全选
     if (_isMultiSelectMode) {
       return Container(
-        padding: const EdgeInsets.fromLTRB(20, 60, 20, 0),
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
         child: Row(
           children: [
             IconButton(
-              icon: const Icon(Icons.close, size: 22),
+              icon: const Icon(CupertinoIcons.xmark, size: 22),
               onPressed: _exitMultiSelect,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              style: IconButton.styleFrom(
+                  backgroundColor: Theme.of(context).cardColor),
             ),
             Expanded(
               child: Center(
                 child: Text(
-                  '已选择 ${_selectedPhotoIds.length} 项',
+                  context.english
+                      ? '${_selectedPhotoIds.length} selected'
+                      : '已选择 ${_selectedPhotoIds.length} 项',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -150,82 +377,75 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                 ),
               ),
             ),
+            if (!_batchActive && state is GalleryAlbumPhotosLoaded)
+              PopupMenuButton<String>(
+                  onSelected: (value) => _albumAction(value, state),
+                  itemBuilder: (_) => [
+                        if (_selectedPhotoIds.length == 1)
+                          PopupMenuItem(
+                              value: 'cover', child: Text(context.tr('设为封面'))),
+                        PopupMenuItem(
+                            value: 'remove', child: Text(context.tr('从相册移除'))),
+                      ]),
             TextButton(
-              onPressed: () => _selectAll(state),
-              child: const Text('全选'),
+              onPressed: _batchActive ? null : () => _selectAll(state),
+              child: Text(context.tr('全选')),
             ),
           ],
         ),
       );
     }
 
-    // 普通模式
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 60, 20, 0),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.search, size: 22),
-            onPressed: () => _showSearchDialog(context),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                const Text(
-                  '照片',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '个人空间',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.more_vert, size: 22),
-            onPressed: () {},
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-        ],
-      ),
-    );
+    return GlassHeading(context.tr('图库'), actions: [
+      if (_tab == 0) ...[
+        IconButton(
+            tooltip: context.english ? 'Search' : '搜索',
+            icon: const Icon(CupertinoIcons.search),
+            onPressed: () => _showSearchDialog(context)),
+        IconButton(
+            tooltip: context.english ? 'Upload photos' : '上传照片',
+            icon: const Icon(CupertinoIcons.cloud_upload),
+            onPressed: () => _pickAndUploadPhotos(context))
+      ],
+      IconButton(
+          tooltip: context.tr('创建相册'),
+          icon: const Icon(CupertinoIcons.plus),
+          onPressed: () => _createAlbum(const [])),
+    ]);
   }
 
   Widget _buildTabBar(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-      ),
-      child: TabBar(
-        controller: _tabController,
-        labelColor: Theme.of(context).colorScheme.primary,
-        unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
-        indicatorColor: Theme.of(context).colorScheme.primary,
-        indicatorWeight: 2,
-        labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-        unselectedLabelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-        tabs: const [
-          Tab(text: '照片'),
-          Tab(text: '相册'),
-        ],
-      ),
-    );
+    final theme = Theme.of(context);
+    return GlassPanel(
+        radius: 28,
+        margin: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+        padding: const EdgeInsets.all(4),
+        child: TabBar(
+            controller: _tabController,
+            dividerHeight: 0,
+            indicatorSize: TabBarIndicatorSize.tab,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+            splashBorderRadius: BorderRadius.circular(20),
+            labelColor: theme.colorScheme.primary,
+            unselectedLabelColor: theme.colorScheme.onSurface,
+            labelStyle:
+                const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            indicator: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                color: isNight(context) ? Colors.white12 : Colors.white,
+                boxShadow: const [
+                  BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 4,
+                      offset: Offset(0, 1))
+                ]),
+            tabs: [
+              for (final label in ['照片', '相册', '文件夹', '共享'])
+                Tab(
+                    height: 40,
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown, child: Text(context.tr(label))))
+            ]));
   }
 
   Widget _buildPhotosTab(BuildContext context, GalleryState state) {
@@ -234,21 +454,10 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     }
 
     if (state is GalleryError) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
-            const SizedBox(height: 12),
-            Text(state.message),
-            const SizedBox(height: 16),
-            FilledButton.tonal(
-              onPressed: () => context.read<GalleryBloc>().add(GalleryRefresh()),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      );
+      return NasProblem(
+          message: state.message,
+          fullPage: true,
+          retry: () => context.read<GalleryBloc>().add(GalleryRefresh()));
     }
 
     if (state is GallerySearchLoaded) {
@@ -257,13 +466,20 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
     if (state is GalleryPhotosLoaded) {
       if (state.dateGroups.isEmpty) {
-        return const Center(
+        return Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.photo_library_outlined, size: 48),
-              SizedBox(height: 12),
-              Text('暂无照片'),
+              const GlassGlyph(
+                  CupertinoIcons.photo_on_rectangle, Color(0xff347af0),
+                  size: 58),
+              const SizedBox(height: 12),
+              Text(context.tr('暂无照片'),
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              TextButton(
+                  onPressed: () => _pickAndUploadPhotos(context),
+                  child: Text(context.english ? 'Upload photos' : '上传照片')),
             ],
           ),
         );
@@ -288,105 +504,47 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   /// 视图模式切换器：天 / 月 / 年
   Widget _buildViewModeSwitcher(BuildContext context, String viewMode) {
-    const modes = [
-      ('day', '天'),
-      ('month', '月'),
-      ('year', '年'),
+    final modes = [
+      ('day', context.tr('天')),
+      ('month', context.tr('月')),
+      ('year', context.tr('年')),
     ];
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: modes.map((mode) {
-          final isActive = viewMode == mode.$1;
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: ChoiceChip(
-              label: Text(mode.$2),
-              selected: isActive,
-              onSelected: (_) {
-                context.read<GalleryBloc>().add(
-                  GalleryChangeViewMode(viewMode: mode.$1),
-                );
-              },
-            ),
-          );
-        }).toList(),
-      ),
-    );
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: GlassSegments<String>(
+            groupValue: viewMode,
+            children: {
+              for (final (key, label) in modes)
+                key: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                    child: Text(label,
+                        style: Theme.of(context).textTheme.labelMedium))
+            },
+            onValueChanged: (mode) {
+              if (mode != null) {
+                context
+                    .read<GalleryBloc>()
+                    .add(GalleryChangeViewMode(viewMode: mode));
+              }
+            }));
   }
 
   /// 月视图：按年月聚合，4 列密集网格
   Widget _buildMonthView(BuildContext context, GalleryPhotosLoaded state) {
-    final monthGroups = _groupDateGroupsByMonth(state.dateGroups);
-
-    return RefreshIndicator(
-      onRefresh: () async {
-        context.read<GalleryBloc>().add(GalleryRefresh());
-        await Future.delayed(const Duration(milliseconds: 500));
-      },
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-        itemCount: monthGroups.length + (state.hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == monthGroups.length) {
-            context.read<GalleryBloc>().add(GalleryLoadMore());
-            return const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final group = monthGroups[index];
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  group.label,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              // 4 列密集网格
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  mainAxisSpacing: 2,
-                  crossAxisSpacing: 2,
-                ),
-                itemCount: group.photos.length,
-                itemBuilder: (context, i) => _buildPhotoItem(
-                  context,
-                  group.photos[i],
-                  photos: group.photos,
-                  index: i,
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-          );
-        },
-      ),
-    );
+    return _timeline(
+        _groupDateGroupsByMonth(state.dateGroups), 4, state.hasMore);
   }
 
   /// 年视图：按年份聚合，每年横向滚动照片条
   Widget _buildYearView(BuildContext context, GalleryPhotosLoaded state) {
     final yearGroups = _groupDateGroupsByYear(state.dateGroups);
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        context.read<GalleryBloc>().add(GalleryRefresh());
-        await Future.delayed(const Duration(milliseconds: 500));
-      },
+    return RefreshIndicator.adaptive(
+      onRefresh: _reload,
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(0, 8, 0, 100),
+        padding: const EdgeInsets.fromLTRB(0, 8, 0, 20),
         itemCount: yearGroups.length + (state.hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == yearGroups.length) {
@@ -472,69 +630,61 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   }
 
   Widget _buildDayView(BuildContext context, GalleryPhotosLoaded state) {
-    return RefreshIndicator(
-      onRefresh: () async {
-        context.read<GalleryBloc>().add(GalleryRefresh());
-        await Future.delayed(const Duration(milliseconds: 500));
-      },
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
-        itemCount: state.dateGroups.length + (state.hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == state.dateGroups.length) {
-            context.read<GalleryBloc>().add(GalleryLoadMore());
-            return const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final group = state.dateGroups[index];
-          return _buildDateGroup(context, group);
-        },
-      ),
-    );
+    return _timeline([
+      for (final group in state.dateGroups)
+        PhotoSection(label: group.dateLabel, photos: group.photos)
+    ], 3, state.hasMore);
   }
 
-  Widget _buildDateGroup(BuildContext context, PhotoDateGroup group) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          group.dateLabel,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildPhotoGrid(context, group.photos),
-      ],
-    );
-  }
-
-  Widget _buildPhotoGrid(BuildContext context, List<PhotoItem> photos) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 3,
-          crossAxisSpacing: 3,
-        ),
-        itemCount: photos.length,
-        itemBuilder: (context, index) {
-          final photo = photos[index];
-          return _buildPhotoItem(
-            context,
-            photo,
-            photos: photos,
-            index: index,
-          );
-        },
-      ),
-    );
+  /// Build only the rows in the viewport, even for a large burst on one day.
+  Widget _timeline(List<PhotoSection> groups, int columns, bool more) {
+    final rows = [
+      for (final group in groups)
+        for (int first = 0; first < group.photos.length; first += columns)
+          (group, first)
+    ];
+    final gap = columns == 3 ? 5.0 : 4.0;
+    return RefreshIndicator.adaptive(
+        onRefresh: _reload,
+        child: ListView.builder(
+            key: PageStorageKey('timeline-$columns'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+            itemCount: rows.length + (more ? 1 : 0),
+            itemBuilder: (context, row) {
+              if (row == rows.length) {
+                context.read<GalleryBloc>().add(GalleryLoadMore());
+                return const Padding(
+                    padding: GlassLayout.inset,
+                    child: Center(child: CircularProgressIndicator.adaptive()));
+              }
+              final (group, first) = rows[row];
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (first == 0)
+                      Padding(
+                          padding: EdgeInsets.only(
+                              top: row == 0 ? 12 : 22, bottom: 12),
+                          child: Text(group.label,
+                              style: Theme.of(context).textTheme.titleMedium)),
+                    Padding(
+                        padding: EdgeInsets.only(bottom: gap),
+                        child: Row(children: [
+                          for (int i = first; i < first + columns; i++) ...[
+                            if (i > first) SizedBox(width: gap),
+                            Expanded(
+                                child: AspectRatio(
+                                    aspectRatio: 1,
+                                    child: i < group.photos.length
+                                        ? _buildPhotoItem(
+                                            context, group.photos[i],
+                                            photos: group.photos, index: i)
+                                        : const SizedBox.shrink()))
+                          ]
+                        ]))
+                  ]);
+            }));
   }
 
   /// 单张照片格子
@@ -557,80 +707,92 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     final isSelected = _selectedPhotoIds.contains(photo.id);
 
     return GestureDetector(
-      onTap: () {
-        // 多选模式下点按 = 切换选中；否则打开查看器
-        if (_isMultiSelectMode) {
-          _toggleSelection(photo);
-        } else {
-          _openPhotoViewer(context, photos ?? [photo], index);
-        }
-      },
-      onLongPress: () {
-        // 长按进入多选模式并选中该项
-        if (_isMultiSelectMode) {
-          _toggleSelection(photo);
-        } else {
-          _enterMultiSelect(photo);
-        }
-      },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          SynoThumbnail(
-            thumbnailUrl: thumbnailUrl,
-            fit: BoxFit.cover,
-            placeholder: Container(
-              color: const Color(0xFFEFF6FF),
-              child: const Icon(Icons.image, color: Color(0xFF3B82F6), size: 24),
-            ),
-            errorWidget: Container(
-              color: const Color(0xFFEFF6FF),
-              child: const Icon(Icons.broken_image, color: Colors.grey, size: 24),
-            ),
-          ),
-          if (photo.isVideo)
-            Positioned(
-              bottom: 6,
-              left: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  photo.videoDuration ?? '0:00',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
+        key: ValueKey('media-${photo.id}'),
+        onTap: () {
+          // 多选模式下点按 = 切换选中；否则打开查看器
+          if (_isMultiSelectMode) {
+            _toggleSelection(photo);
+          } else {
+            _openPhotoViewer(context, photos ?? [photo], index);
+          }
+        },
+        onLongPress: () {
+          // 长按进入多选模式并选中该项
+          if (_isMultiSelectMode) {
+            _toggleSelection(photo);
+          } else {
+            _enterMultiSelect(photo);
+          }
+        },
+        child: AnimatedScale(
+            duration: glassMotion(context, 175),
+            scale: isSelected ? .93 : 1,
+            curve: Curves.easeOutCubic,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  SynoThumbnail(
+                    thumbnailUrl: thumbnailUrl,
+                    fit: BoxFit.cover,
+                    placeholder: Container(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: const Icon(CupertinoIcons.photo_fill,
+                          color: Color(0xFF3B82F6), size: 24),
+                    ),
+                    errorWidget: Container(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: Icon(CupertinoIcons.photo,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          size: 24),
+                    ),
                   ),
-                ),
+                  if (photo.isVideo)
+                    Positioned(
+                      bottom: 6,
+                      left: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          photo.videoDuration ?? context.tr('视频'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  // 多选勾选圈（功能 4.13）
+                  if (_isMultiSelectMode)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(0xFF2563EB)
+                              : Colors.black.withValues(alpha: 0.35),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: isSelected
+                            ? const Icon(CupertinoIcons.check_mark,
+                                size: 14, color: Colors.white)
+                            : null,
+                      ),
+                    ),
+                ],
               ),
-            ),
-          // 多选勾选圈（功能 4.13）
-          if (_isMultiSelectMode)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? const Color(0xFF2563EB)
-                      : Colors.black.withValues(alpha: 0.35),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 1.5),
-                ),
-                child: isSelected
-                    ? const Icon(Icons.check, size: 14, color: Colors.white)
-                    : null,
-              ),
-            ),
-        ],
-      ),
-    );
+            )));
   }
 
   Widget _buildAlbumsTab(BuildContext context, GalleryState state) {
@@ -638,20 +800,28 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       return const Center(child: CircularProgressIndicator());
     }
 
+    if (state is GalleryError) return _buildPhotosTab(context, state);
     if (state is GalleryAlbumsLoaded) {
       if (state.albums.isEmpty) {
-        return const Center(
+        return Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.album_outlined, size: 48),
-              SizedBox(height: 12),
-              Text('暂无相册'),
+              const GlassGlyph(
+                  CupertinoIcons.rectangle_stack, Color(0xff347af0),
+                  size: 58),
+              const SizedBox(height: 12),
+              Text(context.tr('暂无相册'),
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              TextButton(
+                  onPressed: () => _createAlbum(const []),
+                  child: Text(context.tr('创建相册'))),
             ],
           ),
         );
       }
-      return _buildAlbumList(context, state.albums);
+      return _buildAlbumList(context, state.albums, state.hasMore);
     }
 
     if (state is GalleryAlbumPhotosLoaded) {
@@ -661,22 +831,23 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     return const Center(child: CircularProgressIndicator());
   }
 
-  Widget _buildAlbumList(BuildContext context, List<Album> albums) {
-    return RefreshIndicator(
+  Widget _buildAlbumList(BuildContext context, List<Album> albums, bool more) {
+    return RefreshIndicator.adaptive(
       onRefresh: () async {
         context.read<GalleryBloc>().add(GalleryLoadAlbums());
         await Future.delayed(const Duration(milliseconds: 500));
       },
       child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        padding: GlassLayout.page,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
-          childAspectRatio: 0.8,
+          childAspectRatio: 0.74,
         ),
-        itemCount: albums.length,
+        itemCount: albums.length + (more ? 1 : 0),
         itemBuilder: (context, index) {
+          if (index == albums.length) return _more();
           final album = albums[index];
           return _buildAlbumCard(context, album);
         },
@@ -688,25 +859,20 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     return GestureDetector(
       onTap: () {
         context.read<GalleryBloc>().add(GalleryOpenAlbum(
-          albumId: album.id,
-          albumName: album.name,
-        ));
+              albumId: album.id,
+              albumName: album.name,
+            ));
       },
-      child: Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
+      child: GlassPanel(
+        radius: 21,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: Container(
+                width: double.infinity,
                 decoration: const BoxDecoration(
-                  color: Color(0xFFEFF6FF),
+                  color: Color(0x232e89ee),
                   borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
                 ),
                 child: album.coverUrl != null
@@ -715,7 +881,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                         fit: BoxFit.cover,
                       )
                     : const Center(
-                        child: Icon(Icons.album, color: Color(0xFF3B82F6), size: 48),
+                        child: Icon(CupertinoIcons.rectangle_stack_fill,
+                            color: Color(0xFF3B82F6), size: 48),
                       ),
               ),
             ),
@@ -735,7 +902,9 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${album.photoCount} 张照片',
+                    context.english
+                        ? '${album.photoCount} photos'
+                        : '${album.photoCount} 张照片',
                     style: TextStyle(
                       fontSize: 12,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -750,7 +919,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     );
   }
 
-  Widget _buildAlbumPhotosView(BuildContext context, GalleryAlbumPhotosLoaded state) {
+  Widget _buildAlbumPhotosView(
+      BuildContext context, GalleryAlbumPhotosLoaded state) {
     return Column(
       children: [
         Container(
@@ -758,17 +928,29 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           child: Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => context.read<GalleryBloc>().add(GalleryBackToAlbums()),
+                icon: const Icon(CupertinoIcons.chevron_back),
+                onPressed: () =>
+                    context.read<GalleryBloc>().add(GalleryBackToAlbums()),
               ),
               Expanded(
                 child: Text(
                   state.albumName,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
+              PopupMenuButton<String>(
+                  onSelected: (value) => _albumAction(value, state),
+                  itemBuilder: (_) => [
+                        PopupMenuItem(
+                            value: 'rename', child: Text(context.tr('重命名相册'))),
+                        PopupMenuItem(
+                            value: 'delete', child: Text(context.tr('删除相册'))),
+                      ]),
               Text(
-                '${state.photos.length} 张',
+                context.english
+                    ? '${state.photos.length} photos'
+                    : '${state.photos.length} 张',
                 style: TextStyle(
                   fontSize: 14,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -779,16 +961,17 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         ),
         Expanded(
           child: state.photos.isEmpty
-              ? const Center(child: Text('相册为空'))
+              ? Center(child: Text(context.tr('相册为空')))
               : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 3,
                     mainAxisSpacing: 3,
                     crossAxisSpacing: 3,
                   ),
-                  itemCount: state.photos.length,
+                  itemCount: state.photos.length + (state.hasMore ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (index == state.photos.length) return _more();
                     return _buildPhotoItem(
                       context,
                       state.photos[index],
@@ -809,11 +992,15 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           child: Row(
             children: [
-              Icon(Icons.search, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              Icon(CupertinoIcons.search,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '搜索 "${state.keyword}" - ${state.total} 个结果',
+                  context.english
+                      ? '“${state.keyword}” · ${state.total} results'
+                      : '搜索 "${state.keyword}" - ${state.total} 个结果',
                   style: TextStyle(
                     fontSize: 13,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -821,9 +1008,10 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                 ),
               ),
               TextButton.icon(
-                onPressed: () => context.read<GalleryBloc>().add(GalleryClearSearch()),
-                icon: const Icon(Icons.close, size: 16),
-                label: const Text('清除'),
+                onPressed: () =>
+                    context.read<GalleryBloc>().add(GalleryClearSearch()),
+                icon: const Icon(CupertinoIcons.xmark, size: 16),
+                label: Text(context.tr('清除')),
               ),
             ],
           ),
@@ -832,14 +1020,15 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           child: state.photos.isEmpty
               ? Center(child: Text('没有找到 "${state.keyword}" 相关照片'))
               : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 3,
                     mainAxisSpacing: 3,
                     crossAxisSpacing: 3,
                   ),
-                  itemCount: state.photos.length,
+                  itemCount: state.photos.length + (state.hasMore ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (index == state.photos.length) return _more();
                     return _buildPhotoItem(
                       context,
                       state.photos[index],
@@ -857,18 +1046,20 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     final controller = TextEditingController();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('搜索照片'),
+      builder: (ctx) => GlassAlert(
+        title: Text(context.tr('搜索照片')),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: '关键词',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: context.tr('关键词'),
+            border: const OutlineInputBorder(),
           ),
           onSubmitted: (value) {
             if (value.trim().isNotEmpty) {
-              context.read<GalleryBloc>().add(GallerySearch(keyword: value.trim()));
+              context
+                  .read<GalleryBloc>()
+                  .add(GallerySearch(keyword: value.trim()));
               Navigator.pop(ctx);
             }
           },
@@ -876,17 +1067,19 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             onPressed: () {
               final keyword = controller.text.trim();
               if (keyword.isNotEmpty) {
-                context.read<GalleryBloc>().add(GallerySearch(keyword: keyword));
+                context
+                    .read<GalleryBloc>()
+                    .add(GallerySearch(keyword: keyword));
               }
               Navigator.pop(ctx);
             },
-            child: const Text('搜索'),
+            child: Text(context.tr('搜索')),
           ),
         ],
       ),
@@ -907,12 +1100,20 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         builder: (context) => PhotoViewerPage(
           photos: photos,
           initialIndex: initialIndex,
-          buildOriginalUrl: (photo) => bloc.repository.getOriginalUrl(
-            server: bloc.server,
-            sid: bloc.sid,
-            photoId: photo.id,
-            cacheKey: photo.cacheKey,
-          ),
+          buildOriginalUrl: (photo) =>
+              photo.originalUrl ??
+              bloc.repository.getOriginalUrl(
+                server: bloc.server,
+                sid: bloc.sid,
+                photoId: photo.id,
+                cacheKey: photo.cacheKey,
+              ),
+          onFavorite: (photo, value) =>
+              bloc.repository.favorite(bloc.server, bloc.sid, photo.id, value),
+          onDescribe: (photo, text) =>
+              bloc.repository.describe(bloc.server, bloc.sid, photo.id, text),
+          onShare: (photo) =>
+              bloc.repository.sharePhoto(bloc.server, bloc.sid, photo),
           onDelete: (photo) async {
             await bloc.repository.deletePhoto(
               server: bloc.server,
@@ -920,7 +1121,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               photoId: photo.id,
             );
             // 删除后刷新列表（若在相册视图内返回时会重新加载）
-            bloc.add(GalleryRefresh());
+            if (!bloc.isClosed) bloc.add(GalleryRefresh());
           },
         ),
       ),
@@ -944,8 +1145,9 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       if (result == null || result.files.isEmpty) return;
 
       final files = result.files.where((f) => f.bytes != null).toList();
+      if (!context.mounted) return;
       if (files.isEmpty) {
-        messenger.showSnackBar(const SnackBar(content: Text('读取照片失败')));
+        messenger.showSnackBar(SnackBar(content: Text(context.tr('读取照片失败'))));
         return;
       }
 
@@ -965,22 +1167,185 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         }
       }
 
-      final msg = fail == 0
-          ? '已上传 $ok 张照片，索引后显示在时间线'
-          : '成功 $ok 张，失败 $fail 张';
+      final msg = fail == 0 ? '已上传 $ok 张照片，索引后显示在时间线' : '成功 $ok 张，失败 $fail 张';
       messenger.showSnackBar(SnackBar(content: Text(msg)));
-      if (ok > 0) {
+      if (ok > 0 && context.mounted) {
+        context.read<ActivityCubit?>()?.record('上传 $ok 张照片');
         // 索引需要几秒，延迟刷新
         await Future.delayed(const Duration(seconds: 3));
-        bloc.add(GalleryRefresh());
+        if (!bloc.isClosed) bloc.add(GalleryRefresh());
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('选择照片失败: $e')),
+          const SnackBar(content: Text('选择照片失败，请检查相册访问权限')),
         );
       }
     }
   }
-}
 
+  Widget _more() => Center(
+      child: TextButton(
+          onPressed: () => context.read<GalleryBloc>().add(GalleryLoadMore()),
+          child: Text(context.tr('加载更多'))));
+
+  Future<String?> _nameDialog(String title, [String initial = '']) {
+    var name = initial;
+    return showDialog<String>(
+        context: context,
+        builder: (ctx) => GlassAlert(
+                title: Text(title),
+                content: TextFormField(
+                    initialValue: initial,
+                    autofocus: true,
+                    decoration: InputDecoration(labelText: context.tr('相册名称')),
+                    onChanged: (v) => name = v),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(context.tr('取消'))),
+                  FilledButton(
+                      onPressed: () {
+                        if (name.trim().isNotEmpty) {
+                          Navigator.pop(ctx, name.trim());
+                        }
+                      },
+                      child: Text(context.tr('保存')))
+                ]));
+  }
+
+  bool _saving = false;
+  Future<void> _change(
+      Future<void> Function(GalleryBloc) action, String message,
+      {GalleryEvent? after}) async {
+    if (_saving || _batchActive || !mounted) return;
+    _saving = true;
+    final bloc = context.read<GalleryBloc>();
+    try {
+      await action(bloc);
+      if (!mounted || bloc.isClosed) return;
+      _exitMultiSelect();
+      if (after != null && _tab == 1) bloc.add(after);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } catch (e) {
+      if (!mounted) return;
+      if (SynologyErrorHelper.isSessionExpired(e)) {
+        context.read<AuthBloc>().add(const AuthRefreshSession());
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('操作失败。${SynologyErrorHelper.message(e)}')));
+      }
+    } finally {
+      _saving = false;
+    }
+  }
+
+  Future<void> _createAlbum(List<String> ids) async {
+    final name = await _nameDialog(context.tr('创建相册'));
+    if (name == null) return;
+    await _change((b) => b.repository.createAlbum(b.server, b.sid, name, ids),
+        '已创建相册「$name」',
+        after: GalleryLoadAlbums());
+  }
+
+  Future<void> _chooseAlbum() async {
+    if (_saving || _batchActive) return;
+    final ids = _selectedPhotoIds.toList();
+    final b = context.read<GalleryBloc>();
+    final albums = <Album>[];
+    try {
+      while (true) {
+        final page = await b.repository
+            .listAlbums(server: b.server, sid: b.sid, offset: albums.length);
+        if (!mounted || b.isClosed) return;
+        if (albums.isNotEmpty &&
+            page.items.isNotEmpty &&
+            albums.last.id == page.items.last.id) {
+          break;
+        }
+        albums.addAll(page.items);
+        if (!page.hasMore) break;
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(context.tr('读取相册失败'))));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final choice = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+                child: ListView(shrinkWrap: true, children: [
+              ListTile(
+                  leading: const Icon(CupertinoIcons.plus),
+                  title: Text(context.tr('新建相册')),
+                  onTap: () => Navigator.pop(ctx, '')),
+              for (final album in albums)
+                ListTile(
+                    leading: const Icon(CupertinoIcons.rectangle_stack),
+                    title: Text(album.name),
+                    subtitle: Text('${album.photoCount} 张 · ID ${album.id}'),
+                    onTap: () => Navigator.pop(ctx, album.id)),
+            ])));
+    if (choice == null || !mounted) return;
+    if (choice.isEmpty) return _createAlbum(ids);
+    await _change(
+        (b) => b.repository.changeAlbumItems(b.server, b.sid, choice, ids),
+        '已添加 ${ids.length} 项',
+        after: GalleryRefresh());
+  }
+
+  Future<void> _albumAction(
+      String action, GalleryAlbumPhotosLoaded state) async {
+    final id = state.albumId;
+    final ids = _selectedPhotoIds.toList();
+    if (action == 'rename') {
+      final name = await _nameDialog(context.tr('重命名相册'), state.albumName);
+      if (!mounted || name == null || name == state.albumName) return;
+      await _change((b) => b.repository.renameAlbum(b.server, b.sid, id, name),
+          context.tr('已重命名'),
+          after: GalleryOpenAlbum(albumId: id, albumName: name));
+    } else if (action == 'cover') {
+      await _change(
+          (b) => b.repository.setAlbumCover(b.server, b.sid, id, ids.single),
+          context.tr('已更新相册封面'));
+    } else {
+      final delete = action == 'delete';
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => GlassAlert(
+                  title: Text(delete
+                      ? context.english
+                          ? 'Delete “${state.albumName}”?'
+                          : '删除「${state.albumName}」？'
+                      : context.english
+                          ? 'Remove ${ids.length} items from this album?'
+                          : '从相册移除 ${ids.length} 项？'),
+                  content: Text(context.tr('原始文件将保留在图库中。')),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text(context.tr('取消'))),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(
+                            delete ? context.tr('删除相册') : context.tr('移除')))
+                  ]));
+      if (!mounted || ok != true) return;
+      if (delete) {
+        await _change((b) => b.repository.deleteAlbum(b.server, b.sid, id),
+            context.tr('已删除相册'),
+            after: GalleryLoadAlbums());
+      } else {
+        await _change(
+            (b) => b.repository
+                .changeAlbumItems(b.server, b.sid, id, ids, remove: true),
+            context.tr('已从相册移除'),
+            after: GalleryRefresh());
+      }
+    }
+  }
+}

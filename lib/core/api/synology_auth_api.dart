@@ -1,81 +1,157 @@
 part of 'synology_api.dart';
 
+class CredentialRejected extends NasNotice {
+  const CredentialRejected(super.message);
+}
+
 mixin _SynologyAuthApiMixin on _SynologyApiBase {
-  // ===== 认证接口 =====
+  /// 用保存的 SID 作只读验证。权限受限并不等于会话无效。
+  Future<void> checkSession(
+      String server, String sid, CancelToken cancel) async {
+    if (sid.isEmpty) throw const NasNotice('登录已失效，请重新登录');
+    for (final (api, method, version) in const [
+      ('SYNO.Core.System', 'info', '3'),
+      ('SYNO.FileStation.Info', 'get', '2'),
+    ]) {
+      final response = await _dio.post(
+        WebProxyHelper.wrapIfWeb(
+            '${_normalizeServer(server)}/webapi/entry.cgi'),
+        cancelToken: cancel,
+        data: {'api': api, 'version': version, 'method': method, '_sid': sid},
+        options: Options(
+            contentType: Headers.formUrlEncodedContentType,
+            followRedirects: false,
+            receiveTimeout: const Duration(seconds: 6)),
+      );
+      final body = response.data;
+      if (body is! Map) break;
+      if (body['success'] == true && body['data'] is Map) return;
+      final error = body['error'];
+      final code = error is Map ? int.tryParse(error['code'].toString()) : null;
+      if (SynologyErrorHelper.isSessionExpired(code ?? -1)) {
+        throw const NasNotice('登录已失效，请重新登录');
+      }
+      if (code == 105 || code == 1006) return;
+      if (!const {102, 103, 104}.contains(code)) break;
+    }
+    throw const NasNotice('无法确认登录状态，请核对 DSM 地址和端口后重新登录');
+  }
+
+  // 凭据只放在表单中。使用完整地址，避免共享 Dio 的 baseUrl 被其他模块覆盖。
+  Future<Map<String, dynamic>> _authRequest(
+    String server,
+    Map<String, String> fields, {
+    String? token,
+  }) async {
+    final base = _normalizeServer(server);
+    final url = '$base/webapi/${_authPaths[base] ?? 'auth.cgi'}';
+    final response = await _dio.post(
+      WebProxyHelper.wrapIfWeb(url),
+      data: {'api': 'SYNO.API.Auth', ...fields},
+      options: Options(
+        followRedirects: false,
+        contentType: Headers.formUrlEncodedContentType,
+        headers: {if (token != null && token.isNotEmpty) 'X-SYNO-TOKEN': token},
+      ),
+    );
+    if (response.data is! Map<String, dynamic>) {
+      throw const NasNotice('服务器响应异常，请检查 NAS 地址');
+    }
+    return response.data as Map<String, dynamic>;
+  }
 
   Future<Map<String, dynamic>> login({
     required String server,
     required String username,
     required String password,
     required String session,
+    String? deviceId,
   }) async {
-    // 保存账号密码，用于 OTP 验证
-    _username = username;
-    _password = password;
-
-    // 规范化 server URL：补全协议
-    final normalizedServer = _normalizeServer(server);
-
-    // 构建完整的 API URL
-    final baseUrl = '$normalizedServer/webapi';
-    
-    // 手动构建查询参数，避免自动编码
-    final queryParams = {
-      'api': 'SYNO.API.Auth',
+    final result = await _authRequest(server, {
       'version': '3',
       'method': 'login',
       'account': username,
       'passwd': password,
       'session': session,
       'format': 'sid',
-    };
+      if (deviceId != null) ...{
+        'device_id': deviceId,
+        'device_name': 'MySynologyApp',
+      },
+    });
 
-    Response response;
-
-    if (kIsWeb) {
-      // Web 平台使用 CORS 代理
-      // 手动构建 URL，避免 Dart 的自动编码
-      final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
-          .join('&');
-      final fullUrl = '$baseUrl/auth.cgi?$queryString';
-      
-      SafeLog.debug('[CORS Proxy] $fullUrl');
-      
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
-    } else {
-      // 移动端直接请求
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/auth.cgi', queryParameters: queryParams);
+    if (result['success'] == true) {
+      return {'sid': result['data']['sid']};
     }
-
-    if (response.data['success'] == true) {
+    // 普通登录或设备信任失效时，DSM 都可能要求补充 OTP。
+    final code = result['error']?['code'];
+    if (code == 403 || code == 406) {
+      final details = result['error']?['errors'];
       return {
-        'sid': response.data['data']['sid'],
+        'requiresOtp': true,
+        'token': details is Map ? details['token'] ?? '' : '',
+        'otpTypes': details is Map ? details['types'] ?? const [] : const [],
       };
     }
-
-    // 检查是否需要 OTP 验证
-    final errorCode = response.data['error']?['code'];
-    SafeLog.debug('[Login Response] errorCode: $errorCode, data: ${response.data}');
-    
-    if (errorCode == 403) {
-      final errors = response.data['error']?['errors'];
-      if (errors != null && errors['types'] != null) {
-        // 需要 OTP 验证
-        SafeLog.debug('[Login OTP Required] token: ${errors['token']}');
-        return {
-          'requiresOtp': true,
-          'token': errors['token'],
-          'otpTypes': errors['types'],
-        };
-      }
+    if (const {101, 102, 400, 401, 407, 409, 410}.contains(code)) {
+      throw CredentialRejected(_getLoginErrorMessage(code));
     }
-
-    // 解析群晖 API 错误码
-    throw Exception(_getLoginErrorMessage(errorCode));
+    throw NasNotice(_getLoginErrorMessage(code));
   }
 
+  Future<void> logout({required String server, required String sid}) async {
+    await _authRequest(server, {
+      'version': '1',
+      'method': 'logout',
+      'session': 'webui',
+      '_sid': sid,
+    });
+  }
+
+  Future<Map<String, dynamic>> verifyOtp({
+    required String server,
+    required String username,
+    required String password,
+    required String token,
+    required String otp,
+    required String session,
+    required String deviceName,
+    bool enableDeviceToken = false,
+  }) async {
+    final result = await _authRequest(
+        server,
+        {
+          'version': '3',
+          'method': 'login',
+          'account': username,
+          'passwd': password,
+          'otp_code': otp,
+          'session': session,
+          'format': 'sid',
+          if (enableDeviceToken) ...{
+            'enable_device_token': 'yes',
+            'device_name': deviceName,
+          },
+        },
+        token: token);
+    if (result['success'] != true) {
+      final code = result['error']?['code'];
+      if (const {402, 404, 406, 407}.contains(code)) {
+        throw CredentialRejected(_getOtpErrorMessage(code));
+      }
+      throw NasNotice(_getOtpErrorMessage(code));
+    }
+    final data = result['data'];
+    // DSM 7 使用 device_id，旧版返回 did。
+    final id = data['device_id'] ?? data['did'];
+    return {
+      'sid': data['sid'],
+      if (enableDeviceToken) ...{
+        'did': id,
+        'device_token': data['device_token'] ?? id,
+      },
+    };
+  }
 
   /// 群晖登录错误码映射
   String _getLoginErrorMessage(dynamic errorCode) {
@@ -113,195 +189,8 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
       case 410:
         return '登录失败，账号或密码错误';
       default:
-        return '登录失败（错误码: $errorCode）';
+        return '登录失败，请检查账号和验证设置';
     }
-  }
-
-  Future<void> logout({required String sid}) async {
-    await _dio.get(
-      '/auth.cgi',
-      queryParameters: {
-        'api': 'SYNO.API.Auth',
-        'version': '1',
-        'method': 'logout',
-        'session': 'FileStation',
-        '_sid': sid,
-      },
-    );
-  }
-
-  Future<Map<String, dynamic>> verifyOtp({
-    required String server,
-    required String token,
-    required String otp,
-    required String session,
-    required String deviceName,
-    bool enableDeviceToken = true,
-  }) async {
-    final normalizedServer = _normalizeServer(server);
-    // 构建完整的 API URL
-    final baseUrl = '$normalizedServer/webapi';
-    // 群晖 OTP 验证 API：
-    // 第二次请求需要带上：account + passwd + otp_code + session + format
-    // 同时需要 X-SYNO-TOKEN 头
-    // enable_device_token=yes 让群晖记住这个设备，下次免 OTP
-    final queryParams = <String, String>{
-      'api': 'SYNO.API.Auth',
-      'version': '3',
-      'method': 'login',
-      'account': _username ?? '',  // 需要保存 username
-      'passwd': _password ?? '',  // 需要保存 password
-      'otp_code': otp,
-      'session': session,
-      'format': 'sid',
-      if (enableDeviceToken) ...{
-        'enable_device_token': 'yes',
-        'device_name': deviceName,
-      },
-    };
-
-    Response response;
-
-    if (kIsWeb) {
-      // Web 平台使用 CORS 代理
-      // 手动构建 URL，避免 Dart 的自动编码
-      final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
-          .join('&');
-      final fullUrl = '$baseUrl/auth.cgi?$queryString';
-      
-      SafeLog.debug('[CORS Proxy OTP] $fullUrl');
-      
-      // 创建新的 Dio 实例，避免使用旧的 baseUrl
-      final proxyDio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 30),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-      ))..transformer = JsonTransformer();
-      
-      response = await proxyDio.get(
-        '$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}',
-        options: Options(
-          headers: {
-            'X-SYNO-TOKEN': token,
-          },
-        ),
-      );
-    } else {
-      // 移动端直接请求
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get(
-        '/auth.cgi',
-        queryParameters: queryParams,
-        options: Options(
-          headers: {
-            'X-SYNO-TOKEN': token,
-          },
-        ),
-      );
-    }
-
-    SafeLog.debug('[CORS Proxy OTP Response] ${response.data}');
-
-    if (response.data['success'] == true) {
-      final data = response.data['data'] ?? {};
-      // 群晖 DSM 7 响应字段是 device_id；老版本 (DSM 6) 是 did
-      // 两个都读，兼容所有版本
-      final deviceId = (data['device_id'] ?? data['did']) as String?;
-      return {
-        'sid': data['sid'],
-        // 群晖"信任设备"机制：用同一个 did 作为登录时的 device_id 参数
-        // 群晖内部只用一个 device_id 字段同时承担"标识"和"令牌"两种作用
-        'did': deviceId,
-        'device_token': deviceId, // 内部统一字段
-        'device_name': deviceName, // 人类可读设备名
-      };
-    }
-
-    // 解析错误码
-    final errorCode = response.data['error']?['code'];
-    throw Exception(_getOtpErrorMessage(errorCode));
-  }
-
-  /// 使用已保存的 device_token 登录（跳过 OTP 验证）
-  /// 群晖官方推荐：在同一个 login 接口里加 device_id 参数，
-  /// 如果该 device_id 还有效就直接返回 sid；如果失效了会返回 403/406 要求重新 OTP。
-  ///
-  /// 重要：必须使用 version=3 + 不传 enable_syno_token。
-  /// - version=6 配合 enable_syno_token=yes 会触发群晖的 synotoken (CSRF) 机制，
-  ///   服务器会返回 synotoken 并要求后续所有 API 调用带 X-SYNO-TOKEN 头，
-  ///   否则会返回 119/102 错误（"无权限"），让 SID 看起来权限不足。
-  /// - version=3 是普通登录协议，行为和手动输入密码完全一致。
-  /// - device_id 仍然保留，让 DSM 在设备已信任时跳过 OTP 验证。
-  Future<Map<String, dynamic>> loginByDevice({
-    required String server,
-    required String account,
-    required String password,
-    required String deviceId,
-    required String deviceToken,
-    required String session,
-  }) async {
-    final normalizedServer = _normalizeServer(server);
-    final baseUrl = '$normalizedServer/webapi';
-    // 保存账号密码：万一 device_id 失效需要回退到 OTP 流程
-    // verifyOtp() 内部会用到 _username / _password
-    _username = account;
-    _password = password;
-    // 关键：device_id 字段让 DSM 把这次登录识别为"信任设备登录"
-    // 群晖 API: 在 login 接口加 device_id，设备有效就直接 sid，否则报 OTP 错误
-    // device_name 必须是人类可读字符串，不能跟 device_id 一样
-    final queryParams = {
-      'api': 'SYNO.API.Auth',
-      'version': '3', // 和 login 保持一致，避免 enable_syno_token 触发的权限问题
-      'method': 'login',
-      'account': account,
-      'passwd': password,
-      'device_id': deviceId,
-      'device_name': 'MySynologyApp', // 人类可读的设备名
-      'session': session,
-      'format': 'sid',
-      // 注意：故意不传 enable_syno_token / enable_device_token
-      // 这两个参数会触发 synotoken (CSRF) 机制，要求后续 API 带 X-SYNO-TOKEN 头
-    };
-
-    Response response;
-
-    if (kIsWeb) {
-      final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
-          .join('&');
-      final fullUrl = '$baseUrl/auth.cgi?$queryString';
-      SafeLog.debug('[CORS Proxy loginByDevice] $fullUrl');
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
-    } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/auth.cgi', queryParameters: queryParams);
-    }
-
-    SafeLog.debug('[CORS Proxy loginByDevice Response] ${response.data}');
-
-    if (response.data['success'] == true) {
-      return {
-        'sid': response.data['data']['sid'],
-      };
-    }
-
-    // device_id 失效 → 群晖会返回 403 要求重新 OTP
-    // 关键：把 403 的 token 和 types 也带回去，让上层直接进入 OTP 输入页
-    final errorCode = response.data['error']?['code'];
-    final errors = response.data['error']?['errors'];
-    if ((errorCode == 403 || errorCode == 406) && errors != null) {
-      // 抛出"需要 OTP"信号，让 AuthBloc 切到 AuthRequiresOtp 状态
-      throw OtpRequiredException(
-        token: errors['token'] ?? '',
-        otpTypes: (errors['types'] as List?)?.cast<dynamic>() ?? const [],
-      );
-    }
-    // 其他错误码
-    throw Exception('DEVICE_TOKEN_INVALID: $errorCode');
   }
 
   /// OTP 错误码映射
@@ -334,8 +223,7 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
       case 406:
         return '验证码错误';
       default:
-        return '验证失败（错误码: $errorCode）';
+        return '验证失败，请检查账号和验证设置';
     }
   }
-
 }

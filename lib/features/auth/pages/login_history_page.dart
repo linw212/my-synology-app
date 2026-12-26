@@ -1,6 +1,8 @@
-import 'dart:async';
-
+import '../../../shared/widgets/glass.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import '../../../app/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,440 +31,309 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
   Future<void> _loadHistory() async {
     final prefs = await SharedPreferences.getInstance();
     final repo = LoginHistoryRepository(prefs);
-    if (!mounted) return;
-    setState(() {
-      _histories = repo.getHistory();
-      _loading = false;
-    });
-  }
-
-  Future<void> _deleteHistory(LoginHistory history) async {
-    final prefs = await SharedPreferences.getInstance();
-    final repo = LoginHistoryRepository(prefs);
-    await repo.removeHistory(history);
-    if (!mounted) return;
-    setState(() {
-      _histories = repo.getHistory();
-    });
-  }
-
-  Future<void> _clearAll() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text('清空所有历史记录'),
-        content: const Text('确定要清空所有登录历史吗？此操作不可撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清空', style: TextStyle(color: Color(0xFFEF4444))),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    final prefs = await SharedPreferences.getInstance();
-    final repo = LoginHistoryRepository(prefs);
-    await repo.clearHistory();
-    if (!mounted) return;
-    setState(() {
-      _histories = [];
-    });
-  }
-
-  /// 点击历史记录：直接登录
-  void _onTapHistory(LoginHistory history) {
-    setState(() => _loggingIn = true);
-
-    // 监听登录结果
-    final bloc = context.read<AuthBloc>();
-    late final StreamSubscription<AuthState> sub;
-    sub = bloc.stream.listen((state) {
-      if (state is Authenticated || state is AuthRequiresOtp) {
-        // 登录成功 / 走 OTP 流程 → 关掉历史页
-        // （根 BlocBuilder 会接管 Authenticated 显示 MainShell）
-        // （AuthRequiresOtp 会让 LoginPage 显示 OTP 输入框）
-        sub.cancel();
-        if (mounted) {
-          // 延迟一点 pop，让根 BlocBuilder 先完成状态切换
-          Future.microtask(() {
-            if (mounted) {
-              Navigator.of(context).pop();
-            }
-          });
-        }
-      } else if (state is AuthError) {
-        sub.cancel();
-        if (mounted) {
-          setState(() => _loggingIn = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('登录失败：${state.message}')),
-          );
-        }
+    try {
+      final histories = await repo.getHistory();
+      if (mounted) setState(() => _histories = histories);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('无法读取本地登录记录'))),
+        );
       }
-    });
-
-    if (history.isTrustedDevice) {
-      // 已信任设备 → 直接 device_token 登录（跳过 OTP）
-      bloc.add(AuthLoginByDeviceRequested(history));
-    } else {
-      // 未信任设备 → 跳到普通登录
-      bloc.add(AuthLoginRequested(
-        server: history.server,
-        username: history.username,
-        password: history.password,
-      ));
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  /// 弹出操作菜单（删除/编辑等）
-  void _showMoreMenu(LoginHistory history, Offset offset) async {
-    final selected = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        offset.dx,
-        offset.dy,
-        MediaQuery.of(context).size.width - offset.dx,
-        0,
-      ),
-      items: const [
-        PopupMenuItem<String>(
-          value: 'delete',
-          child: Row(
-            children: [
-              Icon(Icons.delete_outline, color: Color(0xFFEF4444), size: 18),
-              SizedBox(width: 8),
-              Text('删除', style: TextStyle(color: Color(0xFFEF4444))),
-            ],
-          ),
-        ),
-      ],
-    );
-    if (selected == 'delete') {
-      await _deleteHistory(history);
+  final _selected = <LoginHistory>{};
+  bool _selecting = false;
+  void _notice(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F0EE), // 飞牛风格的浅米色背景
-      appBar: AppBar(
-        title: const Text(
-          '历史登录',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF1A1A1A),
-          ),
-        ),
-        centerTitle: true,
-        backgroundColor: const Color(0xFFF6F0EE),
-        elevation: 0,
-        foregroundColor: const Color(0xFF1A1A1A),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Color(0xFF1A1A1A)),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: [
-          if (_histories.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton(
-                onPressed: _clearAll,
-                child: const Text(
-                  '清空',
-                  style: TextStyle(
-                    color: Color(0xFF666666),
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _histories.isEmpty
-                  ? const _EmptyState()
-                  : _buildHistoryList(),
-          // 登录中蒙层（点击历史账号后）
-          if (_loggingIn)
-            Positioned.fill(
-              child: AbsorbPointer(
-                absorbing: true,
-                child: Container(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  child: const Center(
+  Future<void> _change(
+      Future<void> Function(LoginHistoryRepository repo) update) async {
+    try {
+      final repo =
+          LoginHistoryRepository(await SharedPreferences.getInstance());
+      await update(repo);
+      if (!mounted) return;
+      setState(() {
+        _selected.clear();
+        _selecting = false;
+      });
+      await _loadHistory();
+    } on FormatException catch (e) {
+      _notice(e.message);
+    } catch (_) {
+      if (mounted) _notice(context.tr('无法更新登录记录，请检查本地存储'));
+    }
+  }
+
+  Future<bool> _confirm(String title, String body) async =>
+      await showDialog<bool>(
+          context: context,
+          builder: (ctx) => GlassAlert(
+                  title: Text(title),
+                  content: SingleChildScrollView(child: Text(body)),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text(context.tr('取消'))),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(context.tr('确定'))),
+                  ])) ??
+      false;
+
+  Future<String?> _input(String title, String hint,
+      {String initial = '',
+      bool password = false,
+      bool multiline = false}) async {
+    var value = initial;
+    return showDialog<String>(
+        context: context,
+        builder: (ctx) => GlassAlert(
+                title: Text(title),
+                content: SingleChildScrollView(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircularProgressIndicator(
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                              Color(0xFF0078D4)),
-                        ),
-                        SizedBox(height: 16),
-                        Text(
-                          '登录中...',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Color(0xFF666666),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(hint),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                          initialValue: initial,
+                          autofocus: true,
+                          obscureText: password,
+                          autocorrect: false,
+                          enableSuggestions: !password,
+                          maxLines: multiline ? 5 : 1,
+                          onChanged: (v) => value = v,
+                          decoration: const InputDecoration(
+                              border: OutlineInputBorder()))
+                    ])),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(context.tr('取消'))),
+                  FilledButton(
+                      onPressed: () {
+                        if (value.isNotEmpty) Navigator.pop(ctx, value);
+                      },
+                      child: Text(context.tr('确定'))),
+                ]));
   }
 
-  Widget _buildHistoryList() {
-    // 归一化 server：去掉协议头和端口
-    // 这样 "https://x.com:5001" 和 "x.com" 会被分到同一组
-    String normalize(String s) {
-      var x = s;
-      if (x.startsWith('https://')) x = x.substring(8);
-      if (x.startsWith('http://')) x = x.substring(7);
-      // 去掉端口
-      final colonIdx = x.lastIndexOf(':');
-      // 只有当冒号后面是数字时才是端口
-      if (colonIdx > 0) {
-        final tail = x.substring(colonIdx + 1);
-        if (RegExp(r'^\d+$').hasMatch(tail)) {
-          x = x.substring(0, colonIdx);
+  Future<void> _action(String action) async {
+    switch (action) {
+      case 'select':
+        setState(() => _selecting = true);
+        break;
+      case 'export':
+        if (!await _confirm(
+            context.tr('导出账号'), context.tr('将服务器地址和用户名复制到剪贴板，不含密码和设备凭据。'))) {
+          return;
         }
-      }
-      return x;
+        try {
+          await Clipboard.setData(ClipboardData(
+              text: LoginHistoryRepository.exportAccounts(_histories)));
+          if (mounted) _notice(context.tr('已复制账号列表'));
+        } catch (_) {
+          if (mounted) _notice(context.tr('无法写入剪贴板'));
+        }
+        break;
+      case 'import':
+        final raw = await _input(
+            context.tr('导入账号'), context.tr('粘贴导出的 JSON，重复账号将自动跳过。'),
+            multiline: true);
+        if (raw == null || !mounted) return;
+        try {
+          final items = LoginHistoryRepository.parseAccounts(raw);
+          if (await _confirm(context.tr('确认服务器地址'),
+              items.map((h) => '${h.username} · ${h.server}').join('\n'))) {
+            await _change((repo) async {
+              final count = await repo.importAccounts(items);
+              _notice('已导入 $count 条记录');
+            });
+          }
+        } on FormatException {
+          _notice('请检查 JSON 格式、地址和账号数量（最多 10 条）');
+        }
+        break;
+      case 'clear':
+        if (await _confirm(
+            context.tr('清空所有历史记录'), context.tr('确定要清空所有登录历史吗？此操作不可撤销。'))) {
+          await _change((repo) => repo.clearHistory());
+        }
+        break;
     }
-
-    // 按服务器分组（用归一化后的 server 作为 key）
-    final grouped = <String, List<LoginHistory>>{};
-    final normalizedMap = <String, String>{}; // 原 server → 归一化 server
-    for (final h in _histories) {
-      final norm = normalize(h.server);
-      normalizedMap[h.server] = norm;
-      grouped.putIfAbsent(norm, () => []).add(h);
-    }
-
-    // 保留服务器顺序（按首次出现顺序）
-    final serverOrder = <String>[];
-    for (final h in _histories) {
-      final norm = normalizedMap[h.server]!;
-      if (!serverOrder.contains(norm)) {
-        serverOrder.add(norm);
-      }
-    }
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        for (final server in serverOrder) ...[
-          // 容器：包含分组标题 + 卡片
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 服务器分组标题
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Text(
-                    server,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF999999),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                for (var i = 0; i < grouped[server]!.length; i++) ...[
-                  if (i > 0)
-                    const Divider(
-                      height: 1,
-                      thickness: 0.5,
-                      color: Color(0xFFEEEEEE),
-                      indent: 68,
-                    ),
-                  _HistoryTile(
-                    history: grouped[server]![i],
-                    onTap: () => _onTapHistory(grouped[server]![i]),
-                    onMore: (offset) =>
-                        _showMoreMenu(grouped[server]![i], offset),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _HistoryTile extends StatelessWidget {
-  final LoginHistory history;
-  final VoidCallback onTap;
-  final void Function(Offset) onMore;
-
-  const _HistoryTile({
-    required this.history,
-    required this.onTap,
-    required this.onMore,
-  });
-
-  String get _serverDisplay {
-    // 去掉协议头和端口号，只保留 IP / 域名 / QuickConnect ID
-    var s = history.server.trim();
-    if (s.startsWith('https://')) s = s.substring(8);
-    if (s.startsWith('http://')) s = s.substring(7);
-    // 去掉端口（只在冒号后是纯数字时）
-    final colonIdx = s.lastIndexOf(':');
-    if (colonIdx > 0 && RegExp(r'^\d+$').hasMatch(s.substring(colonIdx + 1))) {
-      s = s.substring(0, colonIdx);
-    }
-    return s;
   }
 
-  /// 头像背景色：根据用户名 hash 选一个稳定颜色
-  Color _avatarColor(String username) {
-    const colors = [
-      [Color(0xFF607D8B), Color(0xFF455A64)], // blue grey
-      [Color(0xFF8D6E63), Color(0xFF5D4037)], // brown
-      [Color(0xFF26A69A), Color(0xFF00897B)], // teal
-      [Color(0xFF7E57C2), Color(0xFF5E35B1)], // purple
-      [Color(0xFF42A5F5), Color(0xFF1976D2)], // blue
-    ];
-    final hash = username.codeUnits.fold<int>(0, (a, b) => a + b);
-    final pair = colors[hash % colors.length];
-    return pair[0]; // 取第一个色作为主色
+  Future<void> _remove(List<LoginHistory> items) async {
+    if (await _confirm(
+        context.tr('删除记录'), '确定删除选中的 ${items.length} 条记录及本机保存的凭据吗？')) {
+      await _change((repo) => repo.removeMany(items));
+    }
+  }
+
+  Future<void> _onTapHistory(LoginHistory history) async {
+    if (_loggingIn) return;
+    if (_selecting) {
+      setState(() {
+        if (!_selected.add(history)) _selected.remove(history);
+      });
+      return;
+    }
+    if (history.password.isEmpty) {
+      final password = await _input(context.tr('请输入密码'),
+          '${history.username} · ${history.server}\n登录成功后将保存此账号密码。',
+          password: true);
+      if (password == null || !mounted) return;
+      history = history.copyWith(password: password);
+    }
+    setState(() => _loggingIn = true);
+    context.read<AuthBloc>().add(AuthHistoryRequested(history));
+  }
+
+  void _onAuthState(BuildContext context, AuthState state) {
+    if (!_loggingIn) return;
+    if (state is Authenticated || state is AuthRequiresOtp) {
+      Navigator.of(context).pop();
+    } else if (state is AuthError || state is Unauthenticated) {
+      setState(() => _loggingIn = false);
+      if (state is AuthError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(state.message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _edit(LoginHistory h) async {
+    final server = await _input(
+        context.tr('编辑服务器地址'), context.tr('更改地址会清除此记录的密码和设备信任。当前会话不受影响。'),
+        initial: h.server);
+    if (server != null) await _change((repo) => repo.editServer(h, server));
   }
 
   @override
   Widget build(BuildContext context) {
-    final initial = history.username.isNotEmpty
-        ? history.username[0].toUpperCase()
-        : '?';
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              // 头像：圆形 + 渐变色
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: _avatarColor(history.username),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Text(
-                    initial,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              // 账号信息
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            history.username,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF1A1A1A),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (history.isTrustedDevice) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: const Text(
-                              '已信任',
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: Color(0xFF10B981),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _serverDisplay,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF999999),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              // 右侧三点菜单
-              Builder(
-                builder: (innerContext) {
-                  return IconButton(
-                    icon: const Icon(
-                      Icons.more_horiz,
-                      color: Color(0xFF999999),
-                    ),
-                    onPressed: () {
-                      final box = innerContext.findRenderObject() as RenderBox?;
-                      if (box == null) return;
-                      final pos = box.localToGlobal(Offset.zero);
-                      onMore(pos + const Offset(0, 40));
-                    },
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return BlocListener<AuthBloc, AuthState>(
+        listener: _onAuthState,
+        child: GlassScaffold(
+            appBar: GlassBar(
+                title: Text(_selecting
+                    ? '已选择 ${_selected.length} 项'
+                    : context.tr('历史登录')),
+                actions: _loggingIn
+                    ? []
+                    : _selecting
+                        ? [
+                            TextButton(
+                                onPressed: () => setState(() {
+                                      _selecting = false;
+                                      _selected.clear();
+                                    }),
+                                child: Text(context.tr('取消'))),
+                            IconButton(
+                                tooltip: context.tr('删除'),
+                                onPressed: _selected.isEmpty
+                                    ? null
+                                    : () => _remove(_selected.toList()),
+                                icon: const Icon(CupertinoIcons.trash))
+                          ]
+                        : [
+                            PopupMenuButton<String>(
+                                icon: const Icon(CupertinoIcons.ellipsis),
+                                onSelected: _action,
+                                itemBuilder: (_) => [
+                                      if (_histories.isNotEmpty)
+                                        PopupMenuItem(
+                                            value: 'select',
+                                            child: Text(context.tr('批量删除'))),
+                                      PopupMenuItem(
+                                          value: 'import',
+                                          child: Text(context.tr('导入账号'))),
+                                      if (_histories.isNotEmpty)
+                                        PopupMenuItem(
+                                            value: 'export',
+                                            child: Text(context.tr('导出账号'))),
+                                      if (_histories.isNotEmpty)
+                                        PopupMenuItem(
+                                            value: 'clear',
+                                            child: Text(context.tr('清空'))),
+                                    ])
+                          ]),
+            body: _loading || _loggingIn
+                ? const Center(child: CircularProgressIndicator())
+                : _histories.isEmpty
+                    ? const _EmptyState()
+                    : ListView(padding: GlassLayout.page, children: [
+                        for (final server
+                            in _histories.map((h) => h.server).toSet())
+                          GlassPanel(
+                              margin: GlassLayout.row,
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            18, 16, 18, 6),
+                                        child: Text(server,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall)),
+                                    for (final h in _histories
+                                        .where((h) => h.server == server))
+                                      ListTile(
+                                          leading: _selecting
+                                              ? Checkbox(
+                                                  value: _selected.contains(h),
+                                                  onChanged: (_) =>
+                                                      _onTapHistory(h))
+                                              : const CircleAvatar(
+                                                  child: Icon(
+                                                      CupertinoIcons.person)),
+                                          title: Text(h.username,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis),
+                                          subtitle: Text([
+                                            if (h.connectHost != null)
+                                              h.connectHost!,
+                                            h.password.isEmpty
+                                                ? context.tr('需要密码')
+                                                : h.isTrustedDevice
+                                                    ? context.tr('已信任此设备')
+                                                    : context.tr('已保存密码')
+                                          ].join(' · ')),
+                                          onTap: () => _onTapHistory(h),
+                                          trailing: _selecting
+                                              ? null
+                                              : PopupMenuButton<String>(
+                                                  icon: const Icon(
+                                                      CupertinoIcons.ellipsis),
+                                                  onSelected: (value) =>
+                                                      value == 'edit'
+                                                          ? _edit(h)
+                                                          : _remove([h]),
+                                                  itemBuilder: (_) => [
+                                                        PopupMenuItem(
+                                                            value: 'edit',
+                                                            child: Text(context
+                                                                .tr('编辑服务器地址'))),
+                                                        PopupMenuItem(
+                                                            value: 'remove',
+                                                            child: Text(context
+                                                                .tr('删除'))),
+                                                      ]))
+                                  ]))
+                      ])));
   }
 }
 
@@ -475,32 +346,16 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE3F2FD),
-              borderRadius: BorderRadius.circular(40),
-            ),
-            child: const Icon(
-              Icons.history,
-              size: 36,
-              color: Color(0xFF0078D4),
-            ),
-          ),
+          const GlassGlyph(CupertinoIcons.clock, Color(0xff007aff), size: 64),
           const SizedBox(height: 16),
-          const Text(
-            '暂无登录历史',
-            style: TextStyle(
-              fontSize: 16,
-              color: Color(0xFF666666),
-              fontWeight: FontWeight.w500,
-            ),
+          Text(
+            context.tr('暂无登录历史'),
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 6),
-          const Text(
-            '登录成功后会显示在这里',
-            style: TextStyle(fontSize: 13, color: Color(0xFF999999)),
+          Text(
+            context.tr('登录成功后会显示在这里'),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),

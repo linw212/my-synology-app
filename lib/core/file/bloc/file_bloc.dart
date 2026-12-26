@@ -1,6 +1,6 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../utils/safe_log.dart';
 import '../models/file_item.dart';
 import '../../utils/session_error_helper.dart';
 import '../repositories/file_repository.dart';
@@ -34,23 +34,12 @@ class FileChangeSort extends FileEvent {
 
 /// 加载更多（分页）
 class FileLoadMore extends FileEvent {}
+
 /// 开始搜索文件
 class FileSearchStart extends FileEvent {
   final String keyword;
   final String? folderPath;
   FileSearchStart({required this.keyword, this.folderPath});
-}
-
-/// 获取搜索结果
-class FileSearchResults extends FileEvent {
-  final String taskId;
-  FileSearchResults({required this.taskId});
-}
-
-/// 停止搜索
-class FileSearchStop extends FileEvent {
-  final String taskId;
-  FileSearchStop({required this.taskId});
 }
 
 /// 清除搜索结果，返回文件列表
@@ -146,7 +135,6 @@ class FileShowDetails extends FileEvent {
   FileShowDetails({required this.file});
 }
 
-
 // ===== States =====
 
 abstract class FileState {}
@@ -221,13 +209,15 @@ class FileListLoaded extends FileState {
 
 class FileError extends FileState {
   final String message;
-  FileError(this.message);
+  final FileEvent? retry;
+  FileError(this.message, {this.retry});
 }
 
 /// 操作成功消息
 class FileMessage extends FileState {
   final String message;
-  FileMessage(this.message);
+  final String? link;
+  FileMessage(this.message, {this.link});
 }
 
 /// 上传中状态
@@ -252,6 +242,7 @@ class FileDetailsLoaded extends FileState {
 
 /// SID 过期，需要重新登录
 class FileSessionExpired extends FileState {}
+
 /// 搜索中
 class FileSearching extends FileState {}
 
@@ -272,7 +263,6 @@ class FileSearchLoaded extends FileState {
   });
 }
 
-
 /// 路径导航条目
 class PathEntry {
   final String path;
@@ -292,10 +282,23 @@ class FileBloc extends Bloc<FileEvent, FileState> {
   List<PathEntry> _breadcrumbs = [];
   String _sortBy = 'name';
   String _sortDirection = 'asc';
-  int _currentOffset = 0;
+  bool _paging = false;
+  int _generation = 0;
+  bool _grid = false;
+  String _name = '';
+  CancelToken? _upload;
+  final void Function(String)? onActivity;
+  void cancelUpload() => _upload?.cancel();
+  @override
+  Future<void> close() {
+    cancelUpload();
+    return super.close();
+  }
+
   static const int _pageSize = 50;
 
   FileBloc({
+    this.onActivity,
     required FileRepository repository,
     required String server,
     required String sid,
@@ -310,8 +313,6 @@ class FileBloc extends Bloc<FileEvent, FileState> {
     on<FileChangeSort>(_onChangeSort);
     on<FileLoadMore>(_onLoadMore);
     on<FileSearchStart>(_onSearchStart);
-    on<FileSearchResults>(_onSearchResults);
-    on<FileSearchStop>(_onSearchStop);
     on<FileSearchClear>(_onSearchClear);
     on<FileRename>(_onRename);
     on<FileDelete>(_onDelete);
@@ -345,160 +346,81 @@ class FileBloc extends Bloc<FileEvent, FileState> {
 
   Future<void> _onLoadShares(
       FileLoadShares event, Emitter<FileState> emit) async {
+    final generation = ++_generation;
+    _currentPath = null;
+    _breadcrumbs = [];
     emit(FileLoading());
     try {
       final result = await _repository.listSharedFolders(
-        server: _server,
-        sid: _sid,
-        limit: 100,
-      );
-      _currentPath = null;
-      _breadcrumbs = [];
-      emit(FileSharesLoaded(
-        shares: result.items,
-        total: result.total,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(FileSessionExpired());
-        return;
+          server: _server, sid: _sid, limit: 0);
+      if (generation == _generation) {
+        emit(FileSharesLoaded(shares: result.items, total: result.total));
       }
-      emit(FileError('加载共享文件夹失败: $e'));
+    } catch (e) {
+      if (generation == _generation) {
+        emit(_isSessionExpired(e)
+            ? FileSessionExpired()
+            : FileError('加载共享文件夹失败。${SynologyErrorHelper.message(e)}'));
+      }
     }
   }
 
   Future<void> _onNavigateTo(
       FileNavigateTo event, Emitter<FileState> emit) async {
-    // 如果从共享文件夹列表进入，推入根作为第一层
-    if (_currentPath == null) {
-      _breadcrumbs = [const PathEntry(path: '', name: '共享文件夹')];
-    } else {
-      // 避免重复推入相同路径
-      if (_breadcrumbs.isEmpty || _breadcrumbs.last.path != _currentPath) {
-        final currentState = state;
-        String name = '';
-        if (currentState is FileListLoaded) {
-          name = currentState.currentName;
-        }
-        _breadcrumbs.add(PathEntry(path: _currentPath!, name: name));
-      }
+    final parents = _breadcrumbs.indexWhere((p) => p.path == event.path);
+    if (parents >= 0) {
+      _breadcrumbs = _breadcrumbs.take(parents).toList();
+    } else if (_currentPath != event.path) {
+      _breadcrumbs.add(PathEntry(
+          path: _currentPath ?? '',
+          name: _currentPath == null ? '共享文件夹' : _name));
     }
-
     _currentPath = event.path;
-    _currentOffset = 0;
-
-    emit(FileLoading());
-    try {
-      final result = await _repository.listFiles(
-        server: _server,
-        sid: _sid,
-        folderPath: event.path,
-        sortBy: _sortBy,
-        sortDirection: _sortDirection,
-        limit: _pageSize,
-      );
-      emit(FileListLoaded(
-        files: result.items,
-        total: result.total,
-        currentPath: event.path,
-        currentName: event.name,
-        breadcrumbs: List.of(_breadcrumbs),
-        sortBy: _sortBy,
-        sortDirection: _sortDirection,
-        hasMore: result.hasMore,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(FileSessionExpired());
-        return;
-      }
-      emit(FileError('加载文件列表失败: $e'));
-    }
+    _name = event.name;
+    await _onRefresh(FileRefresh(), emit);
   }
 
   Future<void> _onNavigateBack(
       FileNavigateBack event, Emitter<FileState> emit) async {
-    if (_breadcrumbs.isEmpty) {
-      // 已经在顶层，回到共享文件夹列表
-      add(FileLoadShares());
+    if (_breadcrumbs.isEmpty || _breadcrumbs.last.path.isEmpty) {
+      await _onLoadShares(FileLoadShares(), emit);
       return;
     }
-
-    final prev = _breadcrumbs.removeLast();
-    _currentPath = prev.path.isEmpty ? null : prev.path;
-
-    if (_currentPath == null) {
-      add(FileLoadShares());
-      return;
-    }
-
-    emit(FileLoading());
-    try {
-      _currentOffset = 0;
-      final result = await _repository.listFiles(
-        server: _server,
-        sid: _sid,
-        folderPath: _currentPath!,
-        sortBy: _sortBy,
-        sortDirection: _sortDirection,
-        limit: _pageSize,
-      );
-      emit(FileListLoaded(
-        files: result.items,
-        total: result.total,
-        currentPath: _currentPath!,
-        currentName: prev.name,
-        breadcrumbs: List.of(_breadcrumbs),
-        sortBy: _sortBy,
-        sortDirection: _sortDirection,
-        hasMore: result.hasMore,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(FileSessionExpired());
-        return;
-      }
-      emit(FileError('返回失败: $e'));
-    }
+    final parent = _breadcrumbs.removeLast();
+    _currentPath = parent.path;
+    _name = parent.name;
+    await _onRefresh(FileRefresh(), emit);
   }
 
-  Future<void> _onRefresh(
-      FileRefresh event, Emitter<FileState> emit) async {
-    if (_currentPath == null) {
-      add(FileLoadShares());
-    } else {
-      // 重新加载当前目录
-      final path = _currentPath!;
-      emit(FileLoading());
-      try {
-        _currentOffset = 0;
-        final result = await _repository.listFiles(
+  Future<void> _onRefresh(FileRefresh event, Emitter<FileState> emit) async {
+    final path = _currentPath;
+    if (path == null) return _onLoadShares(FileLoadShares(), emit);
+    final generation = ++_generation;
+    emit(FileLoading());
+    try {
+      final result = await _repository.listFiles(
           server: _server,
           sid: _sid,
           folderPath: path,
           sortBy: _sortBy,
           sortDirection: _sortDirection,
-          limit: _pageSize,
-        );
-        final currentName = _breadcrumbs.isNotEmpty
-            ? _breadcrumbs.last.name
-            : path.split('/').last;
-        emit(FileListLoaded(
+          limit: _pageSize);
+      if (generation != _generation) return;
+      emit(FileListLoaded(
           files: result.items,
           total: result.total,
           currentPath: path,
-          currentName: currentName,
+          currentName: _name,
           breadcrumbs: List.of(_breadcrumbs),
           sortBy: _sortBy,
           sortDirection: _sortDirection,
           hasMore: result.hasMore,
-        ));
-      } catch (e) {
-        if (_isSessionExpired(e)) {
-          emit(FileSessionExpired());
-          return;
-        }
-        emit(FileError('刷新失败: $e'));
+          isGridView: _grid));
+    } catch (e) {
+      if (generation == _generation) {
+        emit(_isSessionExpired(e)
+            ? FileSessionExpired()
+            : FileError('加载目录失败。${SynologyErrorHelper.message(e)}'));
       }
     }
   }
@@ -511,196 +433,142 @@ class FileBloc extends Bloc<FileEvent, FileState> {
     add(FileRefresh());
   }
 
-  Future<void> _onLoadMore(
-      FileLoadMore event, Emitter<FileState> emit) async {
+  Future<void> _onLoadMore(FileLoadMore event, Emitter<FileState> emit) async {
     if (_currentPath == null) return;
     final current = state;
     if (current is! FileListLoaded || !current.hasMore) return;
 
-    _currentOffset += _pageSize;
+    if (_paging) return;
+    _paging = true;
+    final generation = _generation;
     try {
       final result = await _repository.listFiles(
-        server: _server,
-        sid: _sid,
-        folderPath: _currentPath!,
-        offset: _currentOffset,
-        sortBy: _sortBy,
-        sortDirection: _sortDirection,
-        limit: _pageSize,
-      );
-      final allFiles = [...current.files, ...result.items];
-      emit(FileListLoaded(
-        files: allFiles,
-        total: result.total,
-        currentPath: _currentPath!,
-        currentName: current.currentName,
-        breadcrumbs: List.of(_breadcrumbs),
-        sortBy: _sortBy,
-        sortDirection: _sortDirection,
-        hasMore: result.hasMore,
-      ));
+          server: _server,
+          sid: _sid,
+          folderPath: current.currentPath,
+          offset: current.files.length,
+          sortBy: _sortBy,
+          sortDirection: _sortDirection,
+          limit: _pageSize);
+      final latest = state;
+      if (generation != _generation || latest is! FileListLoaded) return;
+      emit(latest.copyWith(
+          files: [...latest.files, ...result.items],
+          total: result.total,
+          hasMore: result.items.isNotEmpty && result.hasMore));
     } catch (e) {
-      // 加载更多失败不改变当前状态
-      _currentOffset -= _pageSize;
+      if (generation == _generation) {
+        emit(_isSessionExpired(e)
+            ? FileSessionExpired()
+            : FileError('加载下一页失败。${SynologyErrorHelper.message(e)}'));
+      }
+    } finally {
+      _paging = false;
     }
   }
-
 
   // ===== 搜索相关 =====
 
   Future<void> _onSearchStart(
       FileSearchStart event, Emitter<FileState> emit) async {
+    final generation = ++_generation;
+    bool active() => generation == _generation && !emit.isDone && !isClosed;
     emit(FileSearching());
-    final folderPath = event.folderPath ?? '/';
-    try {
-      final result = await _repository.searchFiles(
-        server: _server,
-        sid: _sid,
-        folderPath: folderPath,
-        pattern: event.keyword,
-      );
-
-      // 根目录未建立搜索索引时，改为逐个共享文件夹搜索
-      if (folderPath == '/' && result.hasNotIndexShare) {
-        await _searchAcrossShares(event.keyword, emit);
-        return;
+    final keyword = event.keyword.trim();
+    final results = <String, FileItem>{};
+    void publish(bool finished) {
+      if (active()) {
+        emit(FileSearchLoaded(
+            files: results.values.toList(),
+            total: results.length,
+            keyword: keyword,
+            taskId: '',
+            finished: finished));
       }
-
-      // 搜索任务已创建，等待结果
-      add(FileSearchResults(taskId: result.taskId));
-    } catch (e) {
-      // 根目录搜索因未索引抛 600 时，回退为逐共享文件夹搜索
-      if (folderPath == '/' && _isIndexError(e)) {
-        await _searchAcrossShares(event.keyword, emit);
-        return;
-      }
-      if (_isSessionExpired(e)) {
-        emit(FileSessionExpired());
-        return;
-      }
-      emit(FileError('搜索失败: $e'));
     }
-  }
 
-  /// 根目录未建立搜索索引时，遍历每个共享文件夹分别搜索并合并结果。
-  /// 这是 Synology 官方客户端应对「根聚合搜索不可用」的标准做法。
-  Future<void> _searchAcrossShares(
-      String keyword, Emitter<FileState> emit) async {
-    try {
-      final sharesResult = await _repository.listSharedFolders(
-        server: _server,
-        sid: _sid,
-        limit: 100,
-      );
-      final shares = sharesResult.items;
-      final List<FileItem> all = [];
-      SafeLog.debug(
-          '[searchAcross] 兜底搜索 "$keyword"，共享文件夹数=${shares.length}');
-
-      for (final share in shares) {
-        try {
-          final r = await _repository.searchFiles(
-            server: _server,
-            sid: _sid,
-            folderPath: share.path,
-            pattern: keyword,
-          );
-          SafeLog.debug(
-              '[searchAcross] 共享文件夹=${share.path} taskId=${r.taskId} hasNotIndexShare=${r.hasNotIndexShare}');
-
-          // 注意：has_not_index_share 在部分 DSM 版本 / 账号下，对单共享文件夹
-          // （即便已建索引、能返回结果）也会误报为 true。因此不再提前跳过，而是
-          // 真正去取结果；仅当 getSearchResults 真正抛错（确实未索引）时才忽略该文件夹。
-          var res = await _repository.getSearchResults(
-            server: _server,
-            sid: _sid,
-            taskId: r.taskId,
-          );
-          // 轮询直到出现结果或搜索完成（小文件夹通常立即完成）
-          for (var i = 0; i < 6 && (res.items.isEmpty && !res.finished); i++) {
-            await Future.delayed(const Duration(milliseconds: 350));
-            res = await _repository.getSearchResults(
+    // 每个任务都单独分页。目录切换、清除搜索和新查询会让旧查询失效。
+    Future<bool> collect(String folder) async {
+      final task = await _repository.searchFiles(
+          server: _server, sid: _sid, folderPath: folder, pattern: keyword);
+      try {
+        if (folder == '/' && task.hasNotIndexShare) return false;
+        var offset = 0;
+        var idle = 0;
+        while (active()) {
+          final page = await _repository.getSearchResults(
               server: _server,
               sid: _sid,
-              taskId: r.taskId,
-            );
+              taskId: task.taskId,
+              offset: offset,
+              limit: 200);
+          if (!active()) break;
+          final before = results.length;
+          for (final item in page.items) {
+            results[item.path] = item;
           }
-          SafeLog.debug(
-              '[searchAcross] ${share.path} 返回 items=${res.items.length} finished=${res.finished}');
-          if (res.items.isNotEmpty) all.addAll(res.items);
-        } catch (e) {
-          // 单个共享文件夹搜索失败（如确实未建索引），记录后继续其他文件夹
-          SafeLog.debug('[searchAcross] 共享文件夹=${share.path} 搜索失败(跳过): $e');
+          offset += page.items.length;
+          if (page.finished && (offset >= page.total || page.items.isEmpty)) {
+            break;
+          }
+          if (results.length > before) {
+            idle = 0;
+            publish(false);
+            if (offset < page.total) continue;
+          }
+          if (++idle > 120) throw Exception('搜索超时，请缩小搜索范围重试');
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        return true;
+      } finally {
+        if (task.taskId.isNotEmpty) {
+          try {
+            await _repository.stopSearch(
+                server: _server, sid: _sid, taskId: task.taskId);
+          } catch (_) {/* 已结束或已被 DSM 回收 */}
         }
       }
-
-      SafeLog.debug('[searchAcross] 合并结果总数=${all.length}');
-      emit(FileSearchLoaded(
-        files: all,
-        total: all.length,
-        taskId: '',
-        keyword: keyword,
-        finished: true,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(FileSessionExpired());
-        return;
-      }
-      emit(FileError('搜索失败: $e'));
     }
-  }
 
-  Future<void> _onSearchResults(
-      FileSearchResults event, Emitter<FileState> emit) async {
     try {
-      final result = await _repository.getSearchResults(
-        server: _server,
-        sid: _sid,
-        taskId: event.taskId,
-      );
-      
-      emit(FileSearchLoaded(
-        files: result.items,
-        total: result.total,
-        taskId: event.taskId,
-        keyword: '',
-        finished: true,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(FileSessionExpired());
-        return;
+      final folder = event.folderPath ?? '/';
+      bool completed;
+      try {
+        completed = await collect(folder);
+      } catch (e) {
+        if (folder != '/' || !_isIndexError(e)) rethrow;
+        completed = false;
       }
-      emit(FileError('获取搜索结果失败: $e'));
-    }
-  }
-
-  Future<void> _onSearchStop(
-      FileSearchStop event, Emitter<FileState> emit) async {
-    try {
-      await _repository.stopSearch(
-        server: _server,
-        sid: _sid,
-        taskId: event.taskId,
-      );
+      if (!completed && active()) {
+        final shares = await _repository.listSharedFolders(
+            server: _server, sid: _sid, limit: 0);
+        for (final share in shares.items) {
+          if (!active()) return;
+          try {
+            await collect(share.path);
+          } catch (e) {
+            if (!_isIndexError(e) &&
+                !SynologyErrorHelper.isPermissionDenied(e)) {
+              rethrow;
+            }
+          }
+        }
+      }
+      publish(true);
     } catch (e) {
-      // 忽略停止搜索的错误
+      if (active()) {
+        emit(_isSessionExpired(e)
+            ? FileSessionExpired()
+            : FileError('搜索失败。${SynologyErrorHelper.message(e)}',
+                retry: event));
+      }
     }
   }
 
-  Future<void> _onSearchClear(
-      FileSearchClear event, Emitter<FileState> emit) async {
-    // 清除搜索状态，返回文件列表
-    if (_currentPath != null) {
-      add(FileNavigateTo(path: _currentPath!, name: ''));
-    } else {
-      add(FileLoadShares());
-    }
-  }
+  Future<void> _onSearchClear(FileSearchClear event, Emitter<FileState> emit) =>
+      _onRefresh(FileRefresh(), emit);
 
-  Future<void> _onRename(
-      FileRename event, Emitter<FileState> emit) async {
+  Future<void> _onRename(FileRename event, Emitter<FileState> emit) async {
     try {
       await _repository.renameFile(
         server: _server,
@@ -708,33 +576,34 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         path: event.path,
         newName: event.newName,
       );
-      // 重命名成功后刷新当前目录
+      if (isClosed || emit.isDone) return;
+      onActivity?.call('重命名为 ${event.newName}');
       add(FileRefresh());
     } catch (e) {
       if (_isSessionExpired(e)) {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('重命名失败: $e'));
+      emit(FileError('重命名失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
-  Future<void> _onDelete(
-      FileDelete event, Emitter<FileState> emit) async {
+  Future<void> _onDelete(FileDelete event, Emitter<FileState> emit) async {
     try {
       await _repository.delete(
         server: _server,
         sid: _sid,
         paths: event.paths,
       );
-      // 删除成功后刷新当前目录
+      if (isClosed || emit.isDone) return;
+      onActivity?.call('已提交删除 ${event.paths.length} 项');
       add(FileRefresh());
     } catch (e) {
       if (_isSessionExpired(e)) {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('删除失败: $e'));
+      emit(FileError('删除失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
@@ -751,14 +620,15 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         parentPath: _currentPath!,
         name: event.name,
       );
-      // 创建成功后刷新当前目录
+      if (isClosed || emit.isDone) return;
+      onActivity?.call('新建文件夹 ${event.name}');
       add(FileRefresh());
     } catch (e) {
       if (_isSessionExpired(e)) {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('创建文件夹失败: $e'));
+      emit(FileError('创建文件夹失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
@@ -775,8 +645,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
     ));
   }
 
-  void _onToggleSelection(
-      FileToggleSelection event, Emitter<FileState> emit) {
+  void _onToggleSelection(FileToggleSelection event, Emitter<FileState> emit) {
     final current = state;
     if (current is! FileListLoaded) return;
 
@@ -809,53 +678,63 @@ class FileBloc extends Bloc<FileEvent, FileState> {
 
   Future<void> _onCopy(FileCopy event, Emitter<FileState> emit) async {
     try {
-      await _repository.copy(
+      await _repository.copyMove(
+        server: _server,
+        move: false,
         sid: _sid,
         paths: event.paths,
         destFolder: event.destFolder,
       );
-      emit(FileMessage('已添加到复制队列'));
+      if (isClosed || emit.isDone) return;
+      onActivity?.call('已提交复制 ${event.paths.length} 项');
+      emit(FileMessage('已添加到复制队列，可在后台任务中查看'));
       add(FileRefresh());
     } catch (e) {
       if (_isSessionExpired(e)) {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('复制失败: $e'));
+      emit(FileError('复制失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
   Future<void> _onMoveTo(FileMoveTo event, Emitter<FileState> emit) async {
     try {
-      await _repository.move(
+      await _repository.copyMove(
+        server: _server,
+        move: true,
         sid: _sid,
         paths: event.paths,
         destFolder: event.destFolder,
       );
-      emit(FileMessage('已添加到移动队列'));
+      if (isClosed || emit.isDone) return;
+      onActivity?.call('已提交移动 ${event.paths.length} 项');
+      emit(FileMessage('已添加到移动队列，可在后台任务中查看'));
       add(FileRefresh());
     } catch (e) {
       if (_isSessionExpired(e)) {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('移动失败: $e'));
+      emit(FileError('移动失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
   // ===== 视图模式 =====
 
-  void _onToggleViewMode(
-      FileToggleViewMode event, Emitter<FileState> emit) {
+  void _onToggleViewMode(FileToggleViewMode event, Emitter<FileState> emit) {
     final current = state;
     if (current is! FileListLoaded) return;
 
-    emit(current.copyWith(isGridView: !current.isGridView));
+    _grid = !current.isGridView;
+    emit(current.copyWith(isGridView: _grid));
   }
 
   // ===== 上传文件 =====
 
   Future<void> _onUpload(FileUpload event, Emitter<FileState> emit) async {
+    if (_upload != null) return;
+    final token = _upload = CancelToken();
     emit(FileUploading(progress: 0, fileName: event.fileName));
     try {
       await _repository.upload(
@@ -864,7 +743,17 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         destFolderPath: event.destFolderPath,
         fileName: event.fileName,
         fileBytes: event.fileBytes,
+        cancelToken: token,
+        onProgress: (sent, total) {
+          if (!emit.isDone && total > 0 && state is FileUploading) {
+            emit(FileUploading(
+                progress: (sent / total).clamp(0, 1),
+                fileName: event.fileName));
+          }
+        },
       );
+      if (isClosed || emit.isDone) return;
+      onActivity?.call('上传 ${event.fileName}');
       emit(FileMessage('上传成功: ${event.fileName}'));
       add(FileRefresh());
     } catch (e) {
@@ -872,7 +761,16 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('上传失败: $e'));
+      if (token.isCancelled) {
+        if (!isClosed) {
+          emit(FileMessage('已取消上传'));
+          add(FileRefresh());
+        }
+        return;
+      }
+      emit(FileError('上传失败。${SynologyErrorHelper.message(e)}'));
+    } finally {
+      _upload = null;
     }
   }
 
@@ -888,22 +786,27 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         password: event.password,
         validDays: event.validDays,
       );
+      if (isClosed || emit.isDone) return;
       final url = result['url'] as String? ?? '';
-      emit(FileMessage('共享链接已创建: $url'));
+      emit(FileMessage('共享链接已创建', link: url));
+      add(FileRefresh());
     } catch (e) {
       if (_isSessionExpired(e)) {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('创建共享链接失败: $e'));
+      emit(FileError('创建共享链接失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
   Future<void> _onLoadSharingLinks(
       FileLoadSharingLinks event, Emitter<FileState> emit) async {
+    final generation = ++_generation;
     emit(FileLoading());
     try {
-      final result = await _repository.listSharingLinks(sid: _sid);
+      final result =
+          await _repository.listSharingLinks(server: _server, sid: _sid);
+      if (generation != _generation) return;
       emit(FileSharingLinksLoaded(
         links: result.items,
         total: result.total,
@@ -913,7 +816,8 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('获取共享链接列表失败: $e'));
+      emit(FileError('获取共享链接列表失败。${SynologyErrorHelper.message(e)}',
+          retry: event));
     }
   }
 
@@ -925,6 +829,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         sid: _sid,
         linkId: event.linkId,
       );
+      if (isClosed || emit.isDone) return;
       emit(FileMessage('共享链接已删除'));
       add(FileLoadSharingLinks());
     } catch (e) {
@@ -932,15 +837,13 @@ class FileBloc extends Bloc<FileEvent, FileState> {
         emit(FileSessionExpired());
         return;
       }
-      emit(FileError('删除共享链接失败: $e'));
+      emit(FileError('删除共享链接失败。${SynologyErrorHelper.message(e)}'));
     }
   }
 
   // ===== 文件详情 =====
 
-  void _onShowDetails(
-      FileShowDetails event, Emitter<FileState> emit) {
+  void _onShowDetails(FileShowDetails event, Emitter<FileState> emit) {
     emit(FileDetailsLoaded(file: event.file));
   }
-
 }

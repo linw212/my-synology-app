@@ -1,3 +1,4 @@
+import '../../api/nas_connection.dart';
 import '../../api/synology_api.dart';
 import '../models/system_info.dart';
 
@@ -6,6 +7,10 @@ class SystemRepository {
   final SynologyApi _api;
 
   SystemRepository(this._api);
+  List<HardDiskInfo> disks = const [];
+  Future<List<Map<String, dynamic>>> networkInterfaces(
+          String server, String sid) =>
+      _api.networkInterfaces(server: server, sid: sid);
 
   /// 获取系统信息（型号、DSM 版本、温度、运行时间等）
   Future<SystemInfo> getSystemInfo({
@@ -24,6 +29,10 @@ class SystemRepository {
     int ramSizeMB = 0,
   }) async {
     final data = await _api.getSystemUtilization(server: server, sid: sid);
+    if (data.isEmpty) throw const NasNotice('NAS 暂未返回监控数据');
+    if (data['cpu'] is! Map || (data['cpu'] as Map).isEmpty) {
+      throw const FormatException('缺少性能指标');
+    }
     return SystemUtilization.fromMap(data, ramSizeMB: ramSizeMB);
   }
 
@@ -33,29 +42,53 @@ class SystemRepository {
     required String server,
     required String sid,
   }) async {
-    final dataList = await _api.getStorageUsage(server: server, sid: sid);
+    final data = await _api.getStorageInfo(server: server, sid: sid);
+    if (data['volumes'] is! List && data['disks'] is! List) {
+      throw const FormatException('缺少存储字段');
+    }
+    final dataList = (data['volumes'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>();
+    disks = (data['disks'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(HardDiskInfo.fromMap)
+        .toList();
     return dataList.map((m) => StorageVolume.fromMap(m)).toList();
   }
 
   /// FileStation 卷状态兜底（非管理员账号可用）
   ///
   /// Storage API 无权限时，改从共享文件夹列表读取所在卷的容量。
-  /// 同一卷可能挂载多个共享文件夹，按 (total, free) 指纹去重。
+  /// 仅统计能通过 real_path 识别的卷；容量相等不代表同一卷。
   Future<List<StorageVolume>> getVolumeStatusViaFileStation({
     required String server,
     required String sid,
   }) async {
-    final shares = await _api.listSharesWithVolumeStatus(server: server, sid: sid);
+    final shares =
+        await _api.listSharesWithVolumeStatus(server: server, sid: sid);
     final seen = <String>{};
     final volumes = <StorageVolume>[];
     for (final share in shares) {
-      final vs = ((share['additional'] as Map?)?['volume_status'] as Map?) ?? {};
-      final total = (vs['totalspace'] as num?)?.toInt() ?? 0;
-      final free = (vs['freespace'] as num?)?.toInt() ?? 0;
-      if (total <= 0) continue;
-      if (!seen.add('$total-$free')) continue;
+      final extra = share['additional'];
+      if (extra is! Map || extra['volume_status'] is! Map) continue;
+      final realPath = extra['real_path'];
+      if (realPath is! String) continue;
+      final volume =
+          RegExp(r'^/(volume[0-9]+)(?:/|$)').firstMatch(realPath)?.group(1);
+      if (volume == null) continue; // 未知/外置挂载不猜测卷身份。
+      final vs = extra['volume_status'] as Map;
+      final total = int.tryParse(vs['totalspace'].toString());
+      final free = int.tryParse(vs['freespace'].toString());
+      if (total == null ||
+          free == null ||
+          total <= 0 ||
+          free < 0 ||
+          free > total) {
+        continue;
+      }
+      if (!seen.add(volume)) continue;
       volumes.add(StorageVolume(
-        name: '卷 ${volumes.length + 1}',
+        id: volume,
+        name: '/$volume',
         totalSize: total,
         // 卷状态只提供剩余空间，已用 = 总量 - 剩余
         usedSize: total - free,

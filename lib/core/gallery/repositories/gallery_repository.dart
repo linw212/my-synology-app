@@ -58,6 +58,7 @@ class GalleryRepository {
         .toList();
     return PhotoListResult(
       items: albums,
+      limit: limit,
       total: data['total'] as int? ?? 0,
       offset: data['offset'] as int? ?? 0,
     );
@@ -115,6 +116,74 @@ class GalleryRepository {
     );
   }
 
+  Future<void> createAlbum(
+          String server, String sid, String name, List<String> ids) =>
+      _api.createAlbum(server, sid, name, ids.map(int.parse).toList());
+  Future<void> changeAlbumItems(
+          String server, String sid, String album, List<String> ids,
+          {bool remove = false}) =>
+      _api.changeAlbumItems(
+          server, sid, int.parse(album), ids.map(int.parse).toList(),
+          remove: remove);
+  Future<void> renameAlbum(
+          String server, String sid, String album, String name) =>
+      _api.renameAlbum(server, sid, int.parse(album), name);
+  Future<void> setAlbumCover(
+          String server, String sid, String album, String photo) =>
+      _api.setAlbumCover(server, sid, int.parse(album), int.parse(photo));
+  Future<void> deleteAlbum(String server, String sid, String album) =>
+      _api.deleteAlbum(server, sid, int.parse(album));
+  Future<void> favorite(String server, String sid, String id, bool value) =>
+      _api.favorite(server, sid, int.parse(id), value);
+  Future<void> describe(String server, String sid, String id, String text) =>
+      _api.describe(server, sid, int.parse(id), text);
+
+  Future<int> rootFolder(String server, String sid, bool shared) async {
+    final data = await _api.folder(server, sid, 0, shared: shared);
+    return int.parse(data['id'].toString());
+  }
+
+  Future<List<Map<String, dynamic>>> folders(
+          String server, String sid, int parent, bool shared) =>
+      _api.folders(server, sid, parent, shared);
+  Future<List<PhotoItem>> folderPhotos(
+      String server, String sid, int folder, bool shared, int offset) async {
+    final data = await _api.folderPhotos(server, sid, folder, shared, offset);
+    return (data['photos'] as List).map((m) => PhotoItem.fromMap(m)).toList();
+  }
+
+  Future<String> sharePhoto(String server, String sid, PhotoItem photo) async {
+    final folderId = photo.folderId;
+    if (folderId == null || _fileApi == null) {
+      throw Exception('无法取得原图目录，请在文件管理中共享');
+    }
+    final folder = await _api.folder(server, sid, folderId);
+    final name = folder['name']?.toString();
+    if (name == null ||
+        !name.startsWith('/') ||
+        name.split('/').contains('..') ||
+        photo.name.isEmpty ||
+        photo.name.contains('/') ||
+        photo.name == '..' ||
+        photo.name == '.') {
+      throw Exception('无法确认原图路径');
+    }
+    final path = '/home/Photos${name == '/' ? '' : name}/${photo.name}';
+    final link = await _fileApi!
+        .createSharingLink(server: server, sid: sid, path: path, validDays: 7);
+    final url = link['url'] as String;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        url.contains(sid) ||
+        uri.queryParameters.containsKey('_sid')) {
+      throw Exception('未取得公开链接');
+    }
+    return url;
+  }
+
   /// 获取缩略图 URL
   String getThumbnailUrl({
     required String server,
@@ -163,7 +232,7 @@ class GalleryRepository {
       destFolderPath: '/home/Photos',
       fileName: fileName,
       fileBytes: fileBytes,
-      overwrite: true,
+      overwrite: false,
     );
     return true;
   }

@@ -21,13 +21,15 @@ mixin _SynologySystemApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+      response =
+          await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -56,13 +58,15 @@ mixin _SynologySystemApiMixin on _SynologyApiBase {
     Response response;
     if (kIsWeb) {
       final queryString = queryParams.entries
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .map((e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
           .join('&');
       final fullUrl = '$baseUrl/entry.cgi?$queryString';
-      response = await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
+      response =
+          await _dio.get('$_proxyUrl/?url=${Uri.encodeComponent(fullUrl)}');
     } else {
-      _dio.options.baseUrl = baseUrl;
-      response = await _dio.get('/entry.cgi', queryParameters: queryParams);
+      response =
+          await _dio.get('$baseUrl/entry.cgi', queryParameters: queryParams);
     }
 
     if (response.data['success'] == true) {
@@ -73,4 +77,31 @@ mixin _SynologySystemApiMixin on _SynologyApiBase {
     throw Exception('获取性能数据失败: $errorCode');
   }
 
+  Future<List<Map<String, dynamic>>> networkInterfaces(
+      {required String server, required String sid}) async {
+    // DSM 版本不同，get 和 report 的返回字段分别可能是 interfaces 或 interface。
+    for (final method in const ['get', 'report']) {
+      final endpoint = Uri.parse('${_normalizeServer(server)}/webapi/entry.cgi')
+          .replace(queryParameters: {
+        'api': 'SYNO.Core.Network',
+        'version': '1',
+        'method': method,
+        if (method == 'report') 'type': 'all',
+        '_sid': sid,
+      });
+      final response =
+          await _dio.get(WebProxyHelper.wrapIfWeb(endpoint.toString()));
+      final body = response.data;
+      if (body['success'] != true) {
+        final code = body['error']?['code'];
+        if (method == 'get' && const {103, 104}.contains(code)) continue;
+        throw Exception('读取网络接口失败: $code');
+      }
+      final data = body['data'];
+      final rows = data?['interfaces'] ?? data?['interface'];
+      if (rows is List) return rows.cast<Map<String, dynamic>>().toList();
+      if (rows != null) break;
+    }
+    throw const FormatException('缺少网络接口字段');
+  }
 }

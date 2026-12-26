@@ -1,0 +1,210 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_synology_app/core/api/synology_api.dart';
+import 'package:my_synology_app/core/api/synology_photos_api.dart';
+import 'package:my_synology_app/core/api/web_proxy_helper.dart';
+import 'package:my_synology_app/core/auth/repositories/auth_repository.dart';
+import 'package:my_synology_app/core/crypto/crypto_service.dart';
+import 'package:my_synology_app/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUpAll(CryptoService.init);
+  for (final appearance in Brightness.values) {
+    testWidgets('窄屏全流程 · ${appearance.name} · 恢复登录、进入各模块、切换语言及退出',
+        (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = appearance;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (r, handler) {
+          final uri = WebProxyHelper.isProxyUri(r.uri)
+              ? Uri.parse(r.uri.queryParameters['url']!)
+              : r.uri;
+          final query = r.data ?? uri.queryParameters;
+          final data = <String, dynamic>{
+            'sid': 'placeholder',
+            'model': 'Test NAS',
+            'temperature': 31,
+            'version_string': 'DSM 7',
+            'ram_size': 1024,
+            'memory': {
+              'total_real': 1048576,
+              'real_usage': 35,
+              'total_swap': 10240,
+              'avail_swap': 5000
+            },
+            'cpu': {'system_load': 16},
+            'network': [
+              {'rx': 1000000, 'tx': 100000}
+            ],
+            'volumes': [
+              {
+                'name': 'vol1',
+                'size': {'total': '100000000000', 'used': '20000000000'}
+              }
+            ],
+            'disks': [
+              {
+                'id': 'disk1',
+                'model': 'Example',
+                'status': 'normal',
+                'temp': 36
+              }
+            ],
+            'tasks': [
+              {
+                'id': '1',
+                'title': 'a_very_long_filename_download_to_disk_client.zip',
+                'status': 'downloading',
+                'size': '9999999999',
+                'additional': {
+                  'transfer': {
+                    'speed_download': 22222222,
+                    'speed_upload': 12345678,
+                    'size_downloaded': 10987654
+                  }
+                }
+              },
+              {'id': '2', 'title': 'failed.zip', 'status': 'error'}
+            ],
+            'list': [],
+            'shares': [
+              {'name': 'home', 'path': '/home'}
+            ],
+            'total': 1,
+            'files': [
+              {'name': 'test.txt', 'path': '/home/test.txt', 'isdir': false}
+            ]
+          };
+          if (query['method'] == 'logout') data.clear();
+          handler.resolve(Response(
+              requestOptions: r, data: {'success': true, 'data': data}));
+        }));
+      final api = SynologyApi(dio);
+      final auth = AuthRepository(api, prefs);
+      await tester.runAsync(() => auth.login(
+          server: 'test.invalid', username: 'demo', password: 'demo'));
+      await tester.pumpWidget(SynologyApp(
+          prefs: prefs,
+          authRepo: auth,
+          api: api,
+          photosApi: SynologyPhotosApi(dio)));
+      Future<void> settle() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      Future<void> tap(String label) async {
+        final item = find.text(label).last;
+        await tester.ensureVisible(item);
+        await settle();
+        await tester.tap(item);
+        await settle();
+      }
+
+      void checkTheme(String label) {
+        expect(Theme.of(tester.element(find.text(label).last)).brightness,
+            appearance,
+            reason: label);
+      }
+
+      await settle();
+      checkTheme('系统监控');
+      await tap('系统监控');
+      checkTheme('历史趋势');
+      expect(find.text('历史趋势'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await settle();
+      await tap('文件管理');
+      await tap('home');
+      expect(find.text('test.txt'), findsOneWidget);
+      checkTheme('test.txt');
+      // 文件可直接打开操作菜单，系统返回先退出菜单、再返回上一级。
+      await tap('test.txt');
+      expect(find.text('重命名'), findsOneWidget);
+      checkTheme('重命名');
+      await tester.binding.handlePopRoute();
+      await settle();
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(find.text('test.txt'), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+      await tap('图库');
+      await tap('相册');
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(find.text('暂无照片'), findsOneWidget);
+      checkTheme('暂无照片');
+      await tap('下载');
+      await tap('失败');
+      expect(find.text('failed.zip'), findsOneWidget);
+      checkTheme('failed.zip');
+      await tester.tap(find.byTooltip('新建').last);
+      await settle();
+      checkTheme('新建下载');
+      await tester.binding.handlePopRoute();
+      await settle();
+      await tap('我的');
+      for (final (entry, title) in [
+        ('关于', '集成的群晖服务'),
+        ('通知设置', '下载完成与失败'),
+        ('安全设置', '闲置后自动退出'),
+        ('存储管理', '硬盘状态')
+      ]) {
+        await tap(entry);
+        checkTheme(title);
+        await tester.binding.handlePopRoute();
+        await settle();
+      }
+      checkTheme('主题');
+      await tap('主题');
+      await tap('深色模式');
+      await settle();
+      expect(Theme.of(tester.element(find.text('我的').last)).brightness,
+          Brightness.dark);
+      await tap('主题');
+      await tap('浅色模式');
+      await settle();
+      expect(Theme.of(tester.element(find.text('我的').last)).brightness,
+          Brightness.light);
+      expect(prefs.getInt('theme_mode'), ThemeMode.light.index);
+      await tap('主题');
+      await tap('跟随系统');
+      checkTheme('主题');
+      expect(prefs.getInt('theme_mode'), ThemeMode.system.index);
+      await tap('网络设置');
+      expect(find.text('请求超时'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await settle();
+      await tap('语言');
+      await tap('English');
+      expect(prefs.getString('language'), 'en');
+      expect(find.text('Security'), findsOneWidget);
+      await tap('Security');
+      expect(find.text('Sign out when idle'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await settle();
+      await tap('Sign out');
+      await tap('Sign out');
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(auth.sessionId, isNull);
+      checkTheme('Sign in');
+      // 未登录时，直接打开功能路由也必须经过认证容器。
+      Navigator.of(tester.element(find.text('Sign in'))).pushNamed('/files');
+      await settle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('test.txt'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+}

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:dio/dio.dart';
 import '../../api/synology_api.dart';
 import '../models/file_item.dart';
 
@@ -84,7 +86,7 @@ class FileRepository {
     await _api.delete(
       server: server,
       sid: sid,
-      paths: paths.join(','),
+      paths: jsonEncode(paths),
       recursive: recursive,
     );
   }
@@ -124,11 +126,13 @@ class FileRepository {
     required String server,
     required String sid,
     required String path,
+    List<String>? paths,
   }) {
     return _api.getDownloadUrl(
       server: server,
       sid: sid,
       path: path,
+      paths: paths,
     );
   }
 
@@ -192,53 +196,34 @@ class FileRepository {
     );
   }
 
-  /// 复制文件/文件夹
-  Future<String> copy({
-    required String sid,
-    required List<String> paths,
-    required String destFolder,
-    bool overwrite = false,
-    bool skip = false,
-  }) async {
-    return await _api.copy(
-      sid: sid,
-      paths: paths,
-      destFolder: destFolder,
-      overwrite: overwrite,
-      skip: skip,
-    );
-  }
-
-  /// 移动文件/文件夹
-  Future<String> move({
-    required String sid,
-    required List<String> paths,
-    required String destFolder,
-    bool overwrite = false,
-    bool skip = false,
-  }) async {
-    return await _api.move(
-      sid: sid,
-      paths: paths,
-      destFolder: destFolder,
-      overwrite: overwrite,
-      skip: skip,
-    );
-  }
+  Future<String> copyMove(
+          {required String server,
+          required String sid,
+          required List<String> paths,
+          required String destFolder,
+          required bool move}) =>
+      _api.copyMove(
+          server: server,
+          sid: sid,
+          paths: paths,
+          destFolder: destFolder,
+          move: move);
 
   /// 获取后台任务列表
   Future<List<Map<String, dynamic>>> getBackgroundTasks({
+    required String server,
     required String sid,
   }) async {
-    return await _api.getBackgroundTasks(sid: sid);
+    return await _api.getBackgroundTasks(server: server, sid: sid);
   }
 
   /// 停止后台任务
   Future<void> stopBackgroundTask({
+    required String server,
     required String sid,
     required String taskId,
   }) async {
-    await _api.stopBackgroundTask(sid: sid, taskId: taskId);
+    await _api.stopBackgroundTask(server: server, sid: sid, taskId: taskId);
   }
 
   /// 上传文件到 NAS
@@ -248,6 +233,8 @@ class FileRepository {
     required String destFolderPath,
     required String fileName,
     required List<int> fileBytes,
+    ProgressCallback? onProgress,
+    CancelToken? cancelToken,
     bool overwrite = false,
   }) async {
     await _api.upload(
@@ -256,6 +243,8 @@ class FileRepository {
       destFolderPath: destFolderPath,
       fileName: fileName,
       fileBytes: fileBytes,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
       overwrite: overwrite,
     );
   }
@@ -285,11 +274,13 @@ class FileRepository {
 
   /// 获取共享链接列表
   Future<FileListResult<SharingLink>> listSharingLinks({
+    required String server,
     required String sid,
     int offset = 0,
-    int limit = -1,
+    int limit = 0,
   }) async {
     final data = await _api.listSharingLinks(
+      server: server,
       sid: sid,
       offset: offset,
       limit: limit,
@@ -319,13 +310,15 @@ class FileRepository {
 
   /// 清除过期共享链接
   Future<void> clearExpiredSharingLinks({
+    required String server,
     required String sid,
   }) async {
-    await _api.clearExpiredSharingLinks(sid: sid);
+    await _api.clearExpiredSharingLinks(server: server, sid: sid);
   }
 
   /// 编辑共享链接
   Future<void> editSharingLink({
+    required String server,
     required String sid,
     required String linkId,
     String? password,
@@ -334,6 +327,7 @@ class FileRepository {
     String? date,
   }) async {
     await _api.editSharingLink(
+      server: server,
       sid: sid,
       linkId: linkId,
       password: password,

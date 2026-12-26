@@ -1,249 +1,215 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
-import 'color_schemes.dart';
-import 'typography.dart';
+import 'package:flutter/services.dart';
 
-/// My Synology NAS - 主题配置
-/// 飞牛风格（简洁高级）
 class SynoTheme {
-  // 私有构造函数，防止实例化
   SynoTheme._();
+  static final lightTheme = _build(false);
+  static final darkTheme = _build(true);
 
-  // ===== 间距 =====
-  static const double spacing1 = 4.0;
-  static const double spacing2 = 8.0;
-  static const double spacing3 = 12.0;
-  static const double spacing4 = 16.0;
-  static const double spacing5 = 20.0;
-  static const double spacing6 = 24.0;
-  static const double spacing8 = 32.0;
-  static const double spacing10 = 40.0;
-  static const double spacing12 = 48.0;
-  static const double spacing16 = 64.0;
-
-  // ===== 圆角 =====
-  static const double radiusSm = 4.0;
-  static const double radiusMd = 8.0;
-  static const double radiusLg = 12.0;
-  static const double radiusXl = 16.0;
-  static const double radius2xl = 24.0;
-  static const double radiusFull = 9999.0;
-
-  // ===== 阴影 =====
-  static List<BoxShadow> get shadowSm => [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.05),
-          blurRadius: 2,
-          offset: const Offset(0, 1),
-        ),
-      ];
-
-  static List<BoxShadow> get shadowMd => [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.07),
-          blurRadius: 6,
-          offset: const Offset(0, 4),
-        ),
-      ];
-
-  static List<BoxShadow> get shadowLg => [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.1),
-          blurRadius: 15,
-          offset: const Offset(0, 10),
-        ),
-      ];
-
-  // ===== 浅色主题 =====
-  static ThemeData get lightTheme {
+  static ThemeData _build(bool dark) {
+    final brightness = dark ? Brightness.dark : Brightness.light;
+    final ink = dark ? const Color(0xfff4f8ff) : const Color(0xff10203b);
+    final muted = dark ? const Color(0xffb4c5dd) : const Color(0xff425774);
+    final accent = dark ? const Color(0xff8fc7ff) : const Color(0xff005fcc);
+    final base = dark ? const Color(0xff172941) : const Color(0xfff7fbff);
+    final edge = dark ? Colors.white24 : const Color(0xcdffffff);
+    final line = dark ? Colors.white12 : const Color(0x18203e6b);
+    final pane = dark ? const Color(0x99213350) : const Color(0x9dffffff);
+    final modal = dark ? const Color(0xfa172841) : const Color(0xfbf6faff);
+    final colors = ColorScheme.fromSeed(
+            seedColor: const Color(0xff007aff), brightness: brightness)
+        .copyWith(
+            primary: accent,
+            onPrimary: dark ? const Color(0xff042441) : Colors.white,
+            primaryContainer:
+                dark ? const Color(0xff234c77) : const Color(0xffd8ebff),
+            surface: base,
+            surfaceContainerLow: pane,
+            onSurface: ink,
+            onSurfaceVariant: muted,
+            outlineVariant: line,
+            surfaceTint: Colors.transparent,
+            error: dark ? const Color(0xffff9994) : const Color(0xffbd2837));
+    final text = ThemeData(brightness: brightness)
+        .textTheme
+        .apply(bodyColor: ink, displayColor: ink);
+    RoundedRectangleBorder shape(double radius) => RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: edge));
+    OutlineInputBorder field(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide(color: color, width: width));
     return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      colorScheme: SynoLightColorScheme.colorScheme,
-      textTheme: SynoTypography.lightTextTheme,
-      fontFamily: SynoTypography.fontFamily,
-      scaffoldBackgroundColor: SynoColors.lightBackground,
-      cardColor: SynoColors.lightCard,
-      dividerColor: SynoColors.lightBorderPrimary,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: SynoColors.lightBackground,
-        foregroundColor: SynoColors.lightTextPrimary,
-        elevation: 0,
-        centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontFamily: SynoTypography.fontFamily,
-          fontSize: SynoTypography.fontSizeXl,
-          fontWeight: SynoTypography.fontWeightSemibold,
-          color: SynoColors.lightTextPrimary,
+        useMaterial3: true,
+        brightness: brightness,
+        colorScheme: colors,
+        dividerColor: line,
+        actionIconTheme: ActionIconThemeData(
+            backButtonIconBuilder: (_) =>
+                const Icon(CupertinoIcons.chevron_back),
+            closeButtonIconBuilder: (_) => const Icon(CupertinoIcons.xmark)),
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: accent.withValues(alpha: .08),
+        scaffoldBackgroundColor: Colors.transparent,
+        cardColor: pane,
+        iconTheme: IconThemeData(size: 22, color: ink),
+        iconButtonTheme: IconButtonThemeData(
+            style: IconButton.styleFrom(
+                minimumSize: const Size.square(46),
+                iconSize: 22,
+                overlayColor: accent,
+                shape: const CircleBorder())),
+        textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                textStyle: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    letterSpacing: 0))),
+        textTheme: text.copyWith(
+          headlineLarge: text.headlineLarge?.copyWith(
+              fontSize: 32,
+              height: 1.18,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -.8,
+              fontFeatures: const [FontFeature.tabularFigures()]),
+          headlineMedium: text.headlineMedium?.copyWith(
+              fontSize: 31,
+              height: 1.2,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -.7),
+          titleLarge: text.titleLarge?.copyWith(
+              fontSize: 22,
+              height: 1.24,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -.45,
+              fontFeatures: const [FontFeature.tabularFigures()]),
+          titleMedium: text.titleMedium?.copyWith(
+              fontSize: 17,
+              height: 1.32,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -.15),
+          titleSmall: text.titleSmall?.copyWith(
+              fontSize: 15,
+              height: 1.36,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0),
+          bodyLarge: text.bodyLarge
+              ?.copyWith(fontSize: 16, height: 1.4, letterSpacing: 0),
+          bodyMedium: text.bodyMedium
+              ?.copyWith(fontSize: 15, height: 1.4, letterSpacing: 0),
+          bodySmall: text.bodySmall?.copyWith(
+              fontSize: 13, height: 1.38, letterSpacing: 0, color: muted),
+          labelMedium: text.labelMedium?.copyWith(
+              fontSize: 13,
+              height: 1.28,
+              letterSpacing: 0,
+              fontWeight: FontWeight.w600),
         ),
-      ),
-      cardTheme: CardThemeData(
-        color: SynoColors.lightCard,
-        elevation: 2,
-        shadowColor: Colors.black.withValues(alpha: 0.08),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: SynoColors.primary600,
-          foregroundColor: SynoColors.lightTextInverse,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(
-            horizontal: spacing4,
-            vertical: spacing2,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusMd),
-          ),
-          textStyle: SynoTypography.button,
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: SynoColors.lightCard,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: spacing3,
-          vertical: spacing2,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(
-            color: SynoColors.lightBorderPrimary,
-            width: 1,
-          ),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(
-            color: SynoColors.lightBorderPrimary,
-            width: 1,
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(
-            color: SynoColors.lightBorderFocus,
-            width: 2,
-          ),
-        ),
-        hintStyle: SynoTypography.body.copyWith(
-          color: SynoColors.lightTextTertiary,
-        ),
-      ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: SynoColors.lightBackground,
-        selectedItemColor: SynoColors.primary600,
-        unselectedItemColor: SynoColors.lightTextTertiary,
-        type: BottomNavigationBarType.fixed,
-        elevation: 0,
-      ),
-      navigationBarTheme: const NavigationBarThemeData(
-        backgroundColor: SynoColors.lightBackground,
-        indicatorColor: SynoColors.primary100,
-        elevation: 0,
-        height: 64,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      ),
-    );
-  }
-
-  // ===== 深色主题 =====
-  static ThemeData get darkTheme {
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: SynoDarkColorScheme.colorScheme,
-      textTheme: SynoTypography.darkTextTheme,
-      fontFamily: SynoTypography.fontFamily,
-      scaffoldBackgroundColor: SynoColors.darkBackground,
-      cardColor: SynoColors.darkCard,
-      dividerColor: SynoColors.darkBorderPrimary,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: SynoColors.darkBackground,
-        foregroundColor: SynoColors.darkTextPrimary,
-        elevation: 0,
-        centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontFamily: SynoTypography.fontFamily,
-          fontSize: SynoTypography.fontSizeXl,
-          fontWeight: SynoTypography.fontWeightSemibold,
-          color: SynoColors.darkTextPrimary,
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: SynoColors.darkCard,
-        elevation: 4,
-        shadowColor: Colors.black.withValues(alpha: 0.3),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: SynoColors.primary500,
-          foregroundColor: SynoColors.darkTextInverse,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(
-            horizontal: spacing4,
-            vertical: spacing2,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusMd),
-          ),
-          textStyle: SynoTypography.button,
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: SynoColors.darkCard,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: spacing3,
-          vertical: spacing2,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(
-            color: SynoColors.darkBorderPrimary,
-            width: 1,
-          ),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(
-            color: SynoColors.darkBorderPrimary,
-            width: 1,
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(
-            color: SynoColors.darkBorderFocus,
-            width: 2,
-          ),
-        ),
-        hintStyle: SynoTypography.body.copyWith(
-          color: SynoColors.darkTextTertiary,
-        ),
-      ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: SynoColors.darkBackground,
-        selectedItemColor: SynoColors.primary500,
-        unselectedItemColor: SynoColors.darkTextTertiary,
-        type: BottomNavigationBarType.fixed,
-        elevation: 0,
-      ),
-      navigationBarTheme: const NavigationBarThemeData(
-        backgroundColor: SynoColors.darkBackground,
-        indicatorColor: SynoColors.primary700,
-        elevation: 0,
-        height: 64,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      ),
-    );
+        appBarTheme: AppBarTheme(
+            systemOverlayStyle:
+                dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+            backgroundColor: Colors.transparent,
+            foregroundColor: ink,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            titleTextStyle: TextStyle(
+                color: ink,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -.2)),
+        cardTheme: CardThemeData(
+            color: pane,
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            elevation: 0,
+            shape: shape(24)),
+        dialogTheme: DialogThemeData(
+            backgroundColor: modal, shape: shape(30), elevation: 0),
+        popupMenuTheme: PopupMenuThemeData(
+            color: modal,
+            shape: shape(22),
+            textStyle: TextStyle(color: ink, fontSize: 15),
+            elevation: 4,
+            shadowColor: Colors.black26),
+        bottomSheetTheme: BottomSheetThemeData(
+            modalBackgroundColor: modal,
+            backgroundColor: modal,
+            shape: RoundedRectangleBorder(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(32)),
+                side: BorderSide(color: edge)),
+            clipBehavior: Clip.antiAlias,
+            showDragHandle: true,
+            elevation: 0),
+        snackBarTheme: SnackBarThemeData(
+            behavior: SnackBarBehavior.floating,
+            shape: shape(20),
+            elevation: 2,
+            backgroundColor:
+                dark ? const Color(0xffe4eeff) : const Color(0xff182d4b)),
+        filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff096aec),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 46),
+                shape: const StadiumBorder(),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                textStyle: const TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w600))),
+        floatingActionButtonTheme: const FloatingActionButtonThemeData(
+            shape: CircleBorder(),
+            backgroundColor: Color(0xff096aec),
+            foregroundColor: Colors.white,
+            elevation: 3),
+        checkboxTheme: CheckboxThemeData(
+            shape: const CircleBorder(),
+            side: BorderSide(color: muted, width: 1.4)),
+        chipTheme: ChipThemeData(
+            backgroundColor: pane,
+            selectedColor: colors.primaryContainer,
+            shape: const StadiumBorder(),
+            side: BorderSide(color: edge),
+            labelStyle: TextStyle(color: ink, fontSize: 13)),
+        inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: dark ? const Color(0x62091831) : const Color(0x88ffffff),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            border: field(edge),
+            enabledBorder: field(edge),
+            focusedBorder: field(accent, 1.6),
+            errorBorder: field(colors.error),
+            focusedErrorBorder: field(colors.error, 1.6),
+            hintStyle: TextStyle(color: muted, fontSize: 14),
+            labelStyle: TextStyle(color: muted, fontSize: 15),
+            prefixIconColor: muted,
+            suffixIconColor: muted),
+        progressIndicatorTheme: ProgressIndicatorThemeData(
+            color: accent,
+            linearTrackColor: line,
+            borderRadius: BorderRadius.circular(12)),
+        dividerTheme: DividerThemeData(color: line, space: 1, thickness: .7),
+        listTileTheme: ListTileThemeData(
+            iconColor: accent,
+            minVerticalPadding: 12,
+            horizontalTitleGap: 12,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            titleTextStyle: TextStyle(
+                color: ink,
+                fontWeight: FontWeight.w500,
+                fontSize: 16,
+                height: 1.35),
+            subtitleTextStyle:
+                TextStyle(color: muted, fontSize: 13, height: 1.4)),
+        pageTransitionsTheme: const PageTransitionsTheme(builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        }));
   }
 }

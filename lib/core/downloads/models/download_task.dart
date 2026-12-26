@@ -7,6 +7,7 @@ class DownloadTask {
   final String status;
   final double progress;
   final int speed;
+  final int uploadSpeed;
   final String? url;
   final DateTime? createTime;
   final String? destination;
@@ -20,6 +21,7 @@ class DownloadTask {
     required this.status,
     required this.progress,
     required this.speed,
+    this.uploadSpeed = 0,
     this.url,
     this.createTime,
     this.destination,
@@ -69,20 +71,31 @@ class DownloadTask {
 
   /// 从 JSON 创建
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
-    final size = json['size'] ?? 0;
-    final downloaded = json['additional']?['detail']?['downloaded'] ?? 0;
-
+    int number(dynamic n) => n is num ? n.toInt() : int.tryParse('$n') ?? 0;
+    final detail = json['additional']?['detail'];
+    final transfer = json['additional']?['transfer'];
+    final size = number(json['size']);
+    final downloaded =
+        number(transfer?['size_downloaded'] ?? detail?['downloaded']);
+    final time = number(detail?['create_time']);
+    final status = json['status']?.toString() ?? 'unknown';
     return DownloadTask(
-      id: json['id'] ?? '',
+      id: json['id'].toString(),
       title: json['title'] ?? '',
       size: size,
       downloaded: downloaded,
-      status: json['status'] ?? 'unknown',
-      progress: size > 0 ? downloaded / size : 0,
-      speed: json['additional']?['detail']?['speed_download'] ?? 0,
-      url: json['additional']?['detail']?['uri'],
-      createTime: DateTime.now(),
-      destination: json['additional']?['detail']?['destination'],
+      status: status,
+      progress: status == 'finished' || status == 'seeding'
+          ? 1
+          : size > 0
+              ? (downloaded / size).clamp(0, 1)
+              : 0,
+      speed: number(transfer?['speed_download'] ?? detail?['speed_download']),
+      uploadSpeed: number(transfer?['speed_upload']),
+      url: detail?['uri'],
+      createTime:
+          time > 0 ? DateTime.fromMillisecondsSinceEpoch(time * 1000) : null,
+      destination: detail?['destination'],
       username: json['username'],
     );
   }

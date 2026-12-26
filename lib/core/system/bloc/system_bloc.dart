@@ -1,6 +1,6 @@
 import 'dart:async';
+import '../models/metrics_history.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../utils/safe_log.dart';
 import '../models/system_info.dart';
 import '../../utils/session_error_helper.dart';
 import '../repositories/system_repository.dart';
@@ -29,338 +29,196 @@ class SystemInitial extends SystemState {}
 
 class SystemLoading extends SystemState {}
 
+enum SystemPart { info, utilization, storage, network }
+
 class SystemLoaded extends SystemState {
   final SystemInfo? info;
   final SystemUtilization? utilization;
-  final List<StorageVolume>? storage;  // 存储卷列表
+  final List<HardDiskInfo> disks;
+  final List<StorageVolume>? storage; // 存储卷列表
   final List<Map<String, dynamic>>? networkInterfaces; // 网络接口
-  final bool storageNoPermission;       // 存储 API 是否无权限
-  final bool noPermission;              // 当前用户无权访问性能数据
+  final bool storageNoPermission; // 存储 API 是否无权限
+  final bool noPermission; // 当前用户无权访问性能数据
+
+  int get highestDiskTemperature => disks.fold<int>(
+      0, (max, disk) => disk.temperature > max ? disk.temperature : max);
+  final Set<SystemPart> pending;
+  final Map<SystemPart, String> errors;
 
   SystemLoaded({
+    this.pending = const {},
+    this.errors = const {},
     this.info,
     this.utilization,
     this.storage,
+    this.disks = const [],
     this.networkInterfaces,
     this.storageNoPermission = false,
     this.noPermission = false,
   });
-
-  SystemLoaded copyWith({
-    SystemInfo? info,
-    SystemUtilization? utilization,
-    List<StorageVolume>? storage,
-    List<Map<String, dynamic>>? networkInterfaces,
-    bool? storageNoPermission,
-    bool? noPermission,
-  }) {
-    return SystemLoaded(
-      info: info ?? this.info,
-      utilization: utilization ?? this.utilization,
-      storage: storage ?? this.storage,
-      networkInterfaces: networkInterfaces ?? this.networkInterfaces,
-      storageNoPermission: storageNoPermission ?? this.storageNoPermission,
-      noPermission: noPermission ?? this.noPermission,
-    );
-  }
 }
 
-class SystemError extends SystemState {
-  final String message;
-  SystemError(this.message);
-}
-
-/// SID 过期，需要重新登录
 class SystemSessionExpired extends SystemState {}
-
-// ===== BLoC =====
-
-/// 群晖 API 权限错误码
-/// 105: 无权限访问
-/// 119: SID 无权限 / 会话失效（应触发重登录，不是显示无权限）
-const Set<int> kPermissionErrorCodes = {105, 119};
 
 class SystemBloc extends Bloc<SystemEvent, SystemState> {
   final SystemRepository _repository;
   final String _server;
   final String _sid;
-  Timer? _refreshTimer;
-  bool _hasUtilPermission = true; // 假设有权限，直到第一次收到 105/119
-  bool _hasStoragePermission = true; // 假设有权限
+  final MetricsHistory history;
+  Timer? _timer;
+  int _generation = 0;
+  int _ticks = 0;
 
-  SystemBloc({
-    required SystemRepository repository,
-    required String server,
-    required String sid,
-  })  : _repository = repository,
+  SystemBloc(
+      {MetricsHistory? history,
+      required SystemRepository repository,
+      required String server,
+      required String sid})
+      : history = history ?? MetricsHistory(null, ''),
+        _repository = repository,
         _server = server,
         _sid = sid,
         super(SystemInitial()) {
-    on<SystemLoadInfo>(_onLoadInfo);
-    on<SystemLoadUtilization>(_onLoadUtilization);
-    on<SystemLoadStorage>(_onLoadStorage);
-    on<SystemRefresh>(_onRefresh);
-
-    // 启动后自动加载
+    on<SystemRefresh>(_refresh);
+    on<SystemLoadInfo>((_, emit) => _poll(SystemPart.info, emit));
+    on<SystemLoadUtilization>((_, emit) => _poll(SystemPart.utilization, emit));
+    on<SystemLoadStorage>((_, emit) => _poll(SystemPart.storage, emit));
     add(SystemRefresh());
   }
 
-  /// 从异常信息中解析 error code
-  /// API 异常格式: "获取性能数据失败: 105"
-  int? _parseErrorCode(Object e) => SynologyErrorHelper.parseErrorCode(e);
+  final _pending = <SystemPart>{};
+  final _errors = <SystemPart, String>{};
+  SystemInfo? _info;
+  SystemUtilization? _usage;
+  List<HardDiskInfo> _disks = const [];
+  List<StorageVolume>? _storage;
+  List<Map<String, dynamic>>? _interfaces;
+  bool _limitedStorage = false;
+  bool _denied = false;
 
-  bool _isSessionExpired(Object e) => SynologyErrorHelper.isSessionExpired(e);
-
-  /// 判断异常是否表示"无权限"（105, 1006 等）
-  bool _isPermissionDenied(Object e) {
-    final code = _parseErrorCode(e);
-    return code == 105 || code == 1006;
-  }
-
-  void _startRefreshTimer() {
-    _refreshTimer?.cancel();
-    if (_hasUtilPermission) {
-      _refreshTimer = Timer.periodic(
-        const Duration(seconds: 5),
-        (_) => add(SystemLoadUtilization()),
+  SystemLoaded _snapshot() => SystemLoaded(
+        pending: Set.unmodifiable(_pending),
+        errors: Map.unmodifiable(_errors),
+        info: _info,
+        utilization: _usage,
+        disks: _disks,
+        storage: _storage,
+        networkInterfaces: _interfaces,
+        storageNoPermission: _limitedStorage,
+        noPermission: _denied,
       );
+
+  Future<void> _refresh(SystemRefresh event, Emitter<SystemState> emit) async {
+    if (state is SystemSessionExpired ||
+        _pending.length == SystemPart.values.length) {
+      return;
     }
+    _timer?.cancel();
+    final generation = ++_generation;
+    _pending.addAll(SystemPart.values);
+    _errors.clear();
+    emit(_snapshot());
+    await Future.wait(SystemPart.values.map((part) => _read(part, emit)));
+    if (isClosed || emit.isDone || generation != _generation) return;
+    _ticks = 0;
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      ++_ticks;
+      if (_usage != null) add(SystemLoadUtilization());
+      if (_ticks.isEven && _info != null) add(SystemLoadInfo());
+      if (_ticks % 12 == 0 && _storage != null) add(SystemLoadStorage());
+    });
   }
 
-  Future<void> _onLoadInfo(
-    SystemLoadInfo event,
-    Emitter<SystemState> emit,
-  ) async {
+  final _polling = <SystemPart>{};
+  Future<void> _poll(SystemPart part, Emitter<SystemState> emit) async {
+    if (state is SystemSessionExpired ||
+        _pending.isNotEmpty ||
+        !_polling.add(part)) {
+      return;
+    }
     try {
-      final info = await _repository.getSystemInfo(
-        server: _server,
-        sid: _sid,
-      );
-      if (state is SystemLoaded) {
-        emit((state as SystemLoaded).copyWith(info: info));
-      } else {
-        emit(SystemLoaded(info: info));
-      }
-    } catch (e) {
-      SafeLog.debug('[SystemBloc] getSystemInfo error: $e');
+      await _read(part, emit);
+    } finally {
+      _polling.remove(part);
     }
   }
 
-  Future<void> _onLoadUtilization(
-    SystemLoadUtilization event,
-    Emitter<SystemState> emit,
-  ) async {
-    if (!_hasUtilPermission) return; // 已知无权限，跳过
+  static bool _permission(Object e) =>
+      const {105, 1006}.contains(SynologyErrorHelper.parseErrorCode(e));
 
+  Future<void> _read(SystemPart part, Emitter<SystemState> emit) async {
+    final generation = _generation;
+    bool stale() => emit.isDone || isClosed || generation != _generation;
     try {
-      // 从当前 SystemInfo 获取 ramSizeMB
-      int ramSizeMB = 0;
-      if (state is SystemLoaded) {
-        ramSizeMB = (state as SystemLoaded).info?.ramSize ?? 0;
-      }
-
-      final utilization = await _repository.getSystemUtilization(
-        server: _server,
-        sid: _sid,
-        ramSizeMB: ramSizeMB,
-      );
-      if (state is SystemLoaded) {
-        emit((state as SystemLoaded).copyWith(
-          utilization: utilization,
-          noPermission: false,
-        ));
-      } else {
-        emit(SystemLoaded(utilization: utilization));
-      }
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        _refreshTimer?.cancel();
-        emit(SystemSessionExpired());
-        SafeLog.debug('[SystemBloc] SID 过期，触发重登录');
-        return;
-      }
-      if (_isPermissionDenied(e)) {
-        _hasUtilPermission = false;
-        _refreshTimer?.cancel();
-        if (state is SystemLoaded) {
-          emit((state as SystemLoaded).copyWith(noPermission: true));
-        } else {
-          emit(SystemLoaded(noPermission: true));
-        }
-        SafeLog.debug('[SystemBloc] 无法访问 Utilization API ($e)，停止轮询');
-      } else {
-        SafeLog.debug('[SystemBloc] getSystemUtilization error: $e');
-      }
-    }
-  }
-
-  Future<void> _onLoadStorage(
-    SystemLoadStorage event,
-    Emitter<SystemState> emit,
-  ) async {
-    if (!_hasStoragePermission) return; // 已知无权限
-
-    try {
-      final storage = await _repository.getStorageUsage(
-        server: _server,
-        sid: _sid,
-      );
-      if (state is SystemLoaded) {
-        emit((state as SystemLoaded).copyWith(
-          storage: storage,
-          storageNoPermission: false,
-        ));
-      } else {
-        emit(SystemLoaded(storage: storage));
-      }
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        _refreshTimer?.cancel();
-        emit(SystemSessionExpired());
-        SafeLog.debug('[SystemBloc] SID 过期，触发重登录');
-        return;
-      }
-      if (_isPermissionDenied(e)) {
-        _hasStoragePermission = false;
-        // Storage API 无权限 → FileStation 卷状态兜底（非管理员可用）
-        try {
-          final volumes = await _repository.getVolumeStatusViaFileStation(
-            server: _server,
-            sid: _sid,
-          );
-          if (volumes.isNotEmpty) {
-            if (state is SystemLoaded) {
-              emit((state as SystemLoaded).copyWith(
-                storage: volumes,
-                storageNoPermission: true,
-              ));
-            } else {
-              emit(SystemLoaded(storage: volumes, storageNoPermission: true));
-            }
-            SafeLog.debug('[SystemBloc] Storage API 无权限，已回退 FileStation 卷状态');
-            return;
-          }
-        } catch (fe) {
-          SafeLog.debug('[SystemBloc] FileStation 卷状态兜底失败: $fe');
-        }
-        // 兜底也不可用 → 标记无权限（首页隐藏该卡片）
-        if (state is SystemLoaded) {
-          emit((state as SystemLoaded).copyWith(storageNoPermission: true));
-        } else {
-          emit(SystemLoaded(storageNoPermission: true));
-        }
-        SafeLog.debug('[SystemBloc] 无法访问 Storage API ($e)');
-      } else {
-        SafeLog.debug('[SystemBloc] getStorageUsage error: $e');
-      }
-    }
-  }
-
-  Future<void> _onRefresh(
-    SystemRefresh event,
-    Emitter<SystemState> emit,
-  ) async {
-    // 分别加载，互不影响
-    SystemInfo? info;
-    SystemUtilization? utilization;
-    List<StorageVolume>? storage;
-    bool noPermission = false;
-    bool storageNoPermission = false;
-
-    // 加载系统信息（基本都有权限）
-    try {
-      info = await _repository.getSystemInfo(
-        server: _server,
-        sid: _sid,
-      );
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        _refreshTimer?.cancel();
-        emit(SystemSessionExpired());
-        return;
-      }
-      if (_isPermissionDenied(e)) {
-        noPermission = true;
-      }
-    }
-
-    // 加载性能数据（可能需要管理员权限）
-    if (_hasUtilPermission && !noPermission) {
-      try {
-        utilization = await _repository.getSystemUtilization(
-          server: _server,
-          sid: _sid,
-          ramSizeMB: info?.ramSize ?? 0,
-        );
-      } catch (e) {
-        if (_isSessionExpired(e)) {
-          _refreshTimer?.cancel();
-          emit(SystemSessionExpired());
-          return;
-        }
-        if (_isPermissionDenied(e)) {
-          noPermission = true;
-          _hasUtilPermission = false;
-        }
-      }
-    }
-
-    // 加载存储空间（卷容量）
-    if (_hasStoragePermission) {
-      try {
-        storage = await _repository.getStorageUsage(
-          server: _server,
-          sid: _sid,
-        );
-      } catch (e) {
-        if (_isSessionExpired(e)) {
-          _refreshTimer?.cancel();
-          emit(SystemSessionExpired());
-          return;
-        }
-        if (_isPermissionDenied(e)) {
-          storageNoPermission = true;
-          _hasStoragePermission = false;
-          // Storage API 无权限 → FileStation 卷状态兜底（非管理员可用）
+      switch (part) {
+        case SystemPart.info:
+          final info =
+              await _repository.getSystemInfo(server: _server, sid: _sid);
+          if (stale()) return;
+          _info = info;
+        case SystemPart.utilization:
+          final usage = await _repository.getSystemUtilization(
+              server: _server, sid: _sid, ramSizeMB: _info?.ramSize ?? 0);
+          if (stale()) return;
+          _usage = usage;
+          _denied = false;
+          history.record(DateTime.now(), usage, _info?.temperature);
+        case SystemPart.storage:
           try {
+            final volumes =
+                await _repository.getStorageUsage(server: _server, sid: _sid);
+            if (stale()) return;
+            _storage = volumes;
+            _disks = _repository.disks;
+            _limitedStorage = false;
+          } catch (e) {
+            if (stale()) return;
+            if (!_permission(e)) rethrow;
             final volumes = await _repository.getVolumeStatusViaFileStation(
-              server: _server,
-              sid: _sid,
-            );
-            if (volumes.isNotEmpty) {
-              storage = volumes;
-              SafeLog.debug('[SystemBloc] Storage API 无权限，已回退 FileStation 卷状态');
-            }
-          } catch (fe) {
-            SafeLog.debug('[SystemBloc] FileStation 卷状态兜底失败: $fe');
+                server: _server, sid: _sid);
+            if (stale()) return;
+            if (volumes.isEmpty) rethrow;
+            _storage = volumes;
+            _disks = const [];
+            _limitedStorage = true;
           }
-        }
+        case SystemPart.network:
+          final interfaces = await _repository.networkInterfaces(_server, _sid);
+          if (stale()) return;
+          _interfaces = interfaces;
       }
-    } else {
-      // 此前已确认 Storage API 无权限：沿用上次兜底数据，
-      // 避免周期刷新 emit storage:null 把卡片数据清空
-      final previous = state is SystemLoaded ? state as SystemLoaded : null;
-      if (previous?.storage != null && previous!.storage!.isNotEmpty) {
-        storage = previous.storage;
-        storageNoPermission = true;
+      _errors.remove(part);
+    } catch (e) {
+      if (stale()) return;
+      if (SynologyErrorHelper.isSessionExpired(e)) {
+        ++_generation;
+        _timer?.cancel();
+        emit(SystemSessionExpired());
+        return;
+      }
+      _errors[part] = SynologyErrorHelper.message(e);
+      switch (part) {
+        case SystemPart.info:
+          _info = null;
+        case SystemPart.utilization:
+          _usage = null;
+          _denied = _permission(e);
+        case SystemPart.storage:
+          _disks = const [];
+          _storage = null;
+          _limitedStorage = _permission(e);
+        case SystemPart.network:
+          _interfaces = null;
       }
     }
-
-    emit(SystemLoaded(
-      info: info,
-      utilization: utilization,
-      storage: storage,
-      storageNoPermission: storageNoPermission,
-      noPermission: noPermission,
-    ));
-
-    // 首次加载完成后启动定时刷新
-    _startRefreshTimer();
+    _pending.remove(part);
+    emit(_snapshot());
   }
 
   @override
   Future<void> close() {
-    _refreshTimer?.cancel();
+    ++_generation;
+    _timer?.cancel();
     return super.close();
   }
 }

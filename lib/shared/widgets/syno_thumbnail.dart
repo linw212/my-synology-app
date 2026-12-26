@@ -1,3 +1,4 @@
+import '../../core/api/nas_transport.dart';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
@@ -81,12 +82,18 @@ class SynoThumbnail extends StatefulWidget {
 
 class _SynoThumbnailState extends State<SynoThumbnail> {
   static final _ThumbnailLruCache _cache = _ThumbnailLruCache();
-  static final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
-    ),
-  );
+  static final Dio _dio = _createDio();
+  static Dio _createDio() {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+      ),
+    );
+
+    installNasTransport(dio);
+    return dio;
+  }
 
   CancelToken? _cancelToken;
   Uint8List? _imageBytes;

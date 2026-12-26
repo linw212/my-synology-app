@@ -23,6 +23,7 @@ class SafeLog {
     'api_token',
     'token',
     'did',
+    '_sid',
     'sid',
     'secret',
   ];
@@ -34,6 +35,13 @@ class SafeLog {
   /// 2. JSON 字段：`"sid":"abc123"`
   /// 3. Dart 字符串插值日志：`token: abc123`
   static String mask(String input) {
+    // 嵌套代理 URL、请求头和多行异常不做局部替换，整条丢弃。
+    if (RegExp(
+            r'DioException|HttpException|%[0-9a-f]{2}|authorization|cookie|x-syno-token|[\r\n]',
+            caseSensitive: false)
+        .hasMatch(input)) {
+      return '[已隐藏请求信息]';
+    }
     var output = input;
 
     for (final key in _sensitiveKeys) {
@@ -64,7 +72,7 @@ class SafeLog {
   static void log(String message) {
     assert(() {
       // ignore: avoid_print
-      print(mask(message));
+      print(message.contains('://') ? '[已隐藏请求信息]' : mask(message));
       return true;
     }());
   }

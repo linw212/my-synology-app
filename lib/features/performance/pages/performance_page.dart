@@ -1,7 +1,48 @@
+import '../../../shared/widgets/nas_problem.dart';
+import '../../../shared/widgets/glass.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import '../../../app/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/system/bloc/system_bloc.dart';
 import '../../../core/system/models/system_info.dart';
+
+import 'metrics_chart.dart';
+import '../../../core/settings/preferences.dart';
+
+Future<void> refreshSystem(BuildContext context) async {
+  final bloc = context.read<SystemBloc>();
+  final done = bloc.stream.firstWhere(
+      (state) =>
+          state is SystemSessionExpired ||
+          state is SystemLoaded && state.pending.isEmpty,
+      orElse: () => bloc.state);
+  bloc.add(SystemRefresh());
+  await done;
+}
+
+void openPerformance(BuildContext context, [String tab = 'cpu']) {
+  final bloc = context.read<SystemBloc>();
+  Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (context) => BlocProvider.value(
+              value: bloc,
+              child: GlassScaffold(
+                  appBar: GlassBar(
+                      actions: [
+                        IconButton(
+                            tooltip: context.tr('刷新'),
+                            icon: const Icon(CupertinoIcons.arrow_clockwise),
+                            onPressed: () => bloc.add(SystemRefresh()))
+                      ],
+                      title: Text(tab == 'storage'
+                          ? context.tr('存储管理')
+                          : tab == 'network'
+                              ? context.tr('网络状态')
+                              : context.tr('系统监控'))),
+                  body: PerformancePage(initialTab: tab)))));
+}
 
 class PerformancePage extends StatelessWidget {
   final String initialTab;
@@ -12,7 +53,9 @@ class PerformancePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<SystemBloc, SystemState>(
       builder: (context, state) {
-        if (state is SystemLoading) {
+        if (state is SystemLoading ||
+            state is SystemInitial ||
+            state is SystemSessionExpired) {
           return const Center(child: CircularProgressIndicator());
         }
 
@@ -20,94 +63,144 @@ class PerformancePage extends StatelessWidget {
           return _buildContent(context, state);
         }
 
-        return const Center(child: Text('无数据'));
+        return Center(child: Text(context.tr('无数据')));
       },
     );
   }
 
   Widget _buildContent(BuildContext context, SystemLoaded state) {
-    return RefreshIndicator(
-      onRefresh: () async {
-        context.read<SystemBloc>().add(SystemRefresh());
-        await Future.delayed(const Duration(seconds: 1));
-      },
+    Widget unavailable(SystemPart part, String empty) =>
+        state.pending.contains(part)
+            ? const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator.adaptive()))
+            : NasProblem(
+                message: state.errors[part] ?? empty,
+                retry: () => refreshSystem(context));
+    return RefreshIndicator.adaptive(
+      onRefresh: () => refreshSystem(context),
       child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // CPU 使用率
-          _buildCpuCard(context, state),
-          const SizedBox(height: 16),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: GlassLayout.page,
+        children: <Widget>[
+          if (state.pending.isNotEmpty) const LinearProgressIndicator(),
+          if (initialTab == 'storage') ...[
+            if (state.storage?.isNotEmpty == true)
+              _buildStorageSection(context, state)
+            else
+              unavailable(SystemPart.storage, 'NAS 未返回存储卷'),
+            if (state.utilization?.disks.isNotEmpty == true)
+              _buildDisksSection(context, state),
+          ] else if (initialTab == 'network') ...[
+            const _TimeoutSetting(),
+            if (state.utilization != null) _buildNetworkCard(context, state),
+            if (state.networkInterfaces?.isNotEmpty == true)
+              _buildNetworkInterfacesSection(context, state)
+            else ...[
+              if (state.utilization?.adapters.isNotEmpty == true)
+                GlassPanel(
+                    padding: GlassLayout.inset,
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                              context.english
+                                  ? 'Traffic by interface'
+                                  : '各网卡实时流量',
+                              style: Theme.of(context).textTheme.titleMedium),
+                          for (final adapter
+                              in state.utilization!.adapters) ...[
+                            const SizedBox(height: 12),
+                            Text(adapter.device,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600)),
+                            Wrap(spacing: 16, runSpacing: 6, children: [
+                              Text('↓ ${adapter.rxText}'),
+                              Text('↑ ${adapter.txText}')
+                            ]),
+                          ]
+                        ])),
+              unavailable(SystemPart.network, 'NAS 未返回网络接口'),
+            ],
+          ] else ...[
+            if (state.utilization == null) ...[
+              unavailable(SystemPart.utilization, 'NAS 暂未返回监控数据'),
+            ],
+            if (state.utilization != null) ...[
+              MetricsChart(context.read<SystemBloc>().history),
+              // CPU 使用率
+              _buildCpuCard(context, state),
 
-          // 内存使用率
-          _buildMemoryCard(context, state),
-          const SizedBox(height: 16),
+              // 内存使用率
+              _buildMemoryCard(context, state),
 
-          // 网络速度
-          _buildNetworkCard(context, state),
-          const SizedBox(height: 16),
+              // 网络速度
+              _buildNetworkCard(context, state),
+            ],
+            // 温度
+            if ((state.info?.temperature ?? 0) > 0 ||
+                state.highestDiskTemperature > 0) ...[
+              _buildTemperatureCard(context, state),
+            ],
 
-          // 温度
-          if (state.info?.temperature != null && state.info!.temperature > 0) ...[
-            _buildTemperatureCard(context, state),
-            const SizedBox(height: 16),
+            // 存储空间
+            if (state.storage != null && state.storage!.isNotEmpty) ...[
+              _buildStorageSection(context, state),
+            ],
+
+            // 硬盘信息
+            if (state.utilization?.disks != null &&
+                state.utilization!.disks.isNotEmpty) ...[
+              _buildDisksSection(context, state),
+            ],
+
+            // 网络接口
+            if (state.networkInterfaces != null &&
+                state.networkInterfaces!.isNotEmpty) ...[
+              _buildNetworkInterfacesSection(context, state),
+            ],
           ],
-
-          // 存储空间
-          if (state.storage != null && state.storage!.isNotEmpty) ...[
-            _buildStorageSection(context, state),
-            const SizedBox(height: 16),
-          ],
-
-          // 硬盘信息
-          if (state.utilization?.disks != null && state.utilization!.disks.isNotEmpty) ...[
-            _buildDisksSection(context, state),
-            const SizedBox(height: 16),
-          ],
-
-          // 网络接口
-          if (state.networkInterfaces != null && state.networkInterfaces!.isNotEmpty) ...[
-            _buildNetworkInterfacesSection(context, state),
-            const SizedBox(height: 16),
-          ],
-
-          // 无权限提示
-          if (state.noPermission) ...[
-            _buildNoPermissionCard(context),
-          ],
-        ],
+          if (initialTab != 'network' && state.disks.isNotEmpty)
+            _physicalDrives(context, state.disks),
+        ]
+            .map((child) => Padding(
+                padding: const EdgeInsets.only(bottom: 16), child: child))
+            .toList(),
       ),
     );
   }
+
+  Widget _heading(
+          BuildContext context, String label, IconData icon, Color tint) =>
+      Row(children: [
+        GlassGlyph(icon, tint, size: 32),
+        const SizedBox(width: 10),
+        Expanded(
+            child: Text(context.tr(label),
+                style: Theme.of(context).textTheme.titleMedium))
+      ]);
 
   Widget _buildCpuCard(BuildContext context, SystemLoaded state) {
     final cpu = state.utilization?.cpu;
     final cpuPercent = cpu?.total ?? 0;
 
-    return Card(
+    return GlassPanel(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: GlassLayout.inset,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(Icons.memory, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  'CPU 使用率',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
+            _heading(context, 'CPU 使用率', CupertinoIcons.gauge,
+                const Color(0xff147fee)),
             const SizedBox(height: 16),
             Row(
               children: [
                 Text(
                   '${cpuPercent.toStringAsFixed(1)}%',
                   style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    color: _getUsageColor(cpuPercent),
-                    fontWeight: FontWeight.bold,
-                  ),
+                        color: _getUsageColor(cpuPercent),
+                        fontWeight: FontWeight.bold,
+                      ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -122,14 +215,23 @@ class PerformancePage extends StatelessWidget {
             ),
             if (cpu != null) ...[
               const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 24,
+                runSpacing: 10,
                 children: [
-                  _buildCpuDetail('用户', cpu.user),
-                  _buildCpuDetail('系统', cpu.system),
-                  _buildCpuDetail('空闲', 100 - cpu.total),
+                  _buildCpuDetail(context, context.tr('用户'), cpu.user),
+                  _buildCpuDetail(context, context.tr('系统'), cpu.system),
+                  _buildCpuDetail(context, context.tr('空闲'), 100 - cpu.total),
                 ],
               ),
+              if (cpu.coreLoads.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(spacing: 12, runSpacing: 4, children: [
+                  for (final entry in cpu.coreLoads.entries)
+                    Text(
+                        'CPU ${entry.key}: ${entry.value.toStringAsFixed(1)}%'),
+                ]),
+              ],
             ],
           ],
         ),
@@ -137,12 +239,12 @@ class PerformancePage extends StatelessWidget {
     );
   }
 
-  Widget _buildCpuDetail(String label, double value) {
+  Widget _buildCpuDetail(BuildContext context, String label, double value) {
     return Column(
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+          style: Theme.of(context).textTheme.bodySmall,
         ),
         Text(
           '${value.toStringAsFixed(1)}%',
@@ -158,31 +260,23 @@ class PerformancePage extends StatelessWidget {
     final totalGB = (memory?.totalReal ?? 0) / 1024;
     final usedGB = (memory?.usedReal ?? 0) / 1024;
 
-    return Card(
+    return GlassPanel(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: GlassLayout.inset,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.storage, color: Colors.green),
-                const SizedBox(width: 8),
-                Text(
-                  '内存使用率',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
+            _heading(context, '内存使用率', CupertinoIcons.layers_fill,
+                const Color(0xff8151d8)),
             const SizedBox(height: 16),
             Row(
               children: [
                 Text(
                   '${memoryPercent.toStringAsFixed(1)}%',
                   style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    color: _getUsageColor(memoryPercent),
-                    fontWeight: FontWeight.bold,
-                  ),
+                        color: _getUsageColor(memoryPercent),
+                        fontWeight: FontWeight.bold,
+                      ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -199,9 +293,30 @@ class PerformancePage extends StatelessWidget {
             Text(
               '${usedGB.toStringAsFixed(1)} GB / ${totalGB.toStringAsFixed(1)} GB',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Colors.grey,
-              ),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
             ),
+            if (memory != null) ...[
+              const SizedBox(height: 10),
+              Wrap(spacing: 12, runSpacing: 4, children: [
+                for (final (label, kb) in [
+                  (context.english ? 'Available' : '可用', memory.availableKB),
+                  (context.english ? 'Cached' : '缓存', memory.cachedKB),
+                  (context.english ? 'Buffers' : '缓冲', memory.bufferKB),
+                ])
+                  if (kb != null)
+                    Text('$label: ${(kb / 1024).toStringAsFixed(1)} MB'),
+              ]),
+            ],
+            if (memory != null && memory.availableSwapKB != null) ...[
+              const Divider(height: 24),
+              Text(memory.totalSwapKB == 0
+                  ? context.tr('交换空间未启用')
+                  : '${context.english ? 'Swap' : '交换空间'}  ${(memory.usedSwapKB / 1024).toStringAsFixed(1)} / ${(memory.totalSwapKB / 1024).toStringAsFixed(1)} MB'),
+              if (memory.totalSwapKB > 0)
+                LinearProgressIndicator(
+                    value: memory.usedSwapKB / memory.totalSwapKB),
+            ],
           ],
         ),
       ),
@@ -213,31 +328,23 @@ class PerformancePage extends StatelessWidget {
     final rxBytes = network?.rx ?? 0;
     final txBytes = network?.tx ?? 0;
 
-    return Card(
+    return GlassPanel(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: GlassLayout.inset,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.wifi, color: Colors.blue),
-                const SizedBox(width: 8),
-                Text(
-                  '网络速度',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
+            _heading(
+                context, '网络速度', CupertinoIcons.wifi, const Color(0xff0e9a82)),
             const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
                   child: _buildSpeedItem(
                     context,
-                    '下载',
+                    context.tr('下载'),
                     _formatSpeed(rxBytes),
-                    Icons.arrow_downward,
+                    CupertinoIcons.arrow_down,
                     Colors.blue,
                   ),
                 ),
@@ -245,9 +352,9 @@ class PerformancePage extends StatelessWidget {
                 Expanded(
                   child: _buildSpeedItem(
                     context,
-                    '上传',
+                    context.tr('上传'),
                     _formatSpeed(txBytes),
-                    Icons.arrow_upward,
+                    CupertinoIcons.arrow_up,
                     Colors.green,
                   ),
                 ),
@@ -270,12 +377,15 @@ class PerformancePage extends StatelessWidget {
       children: [
         Icon(icon, color: color, size: 24),
         const SizedBox(height: 4),
-        Text(
-          speed,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              speed,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            )),
+        const SizedBox(height: 5),
         Text(
           label,
           style: Theme.of(context).textTheme.bodySmall,
@@ -285,76 +395,85 @@ class PerformancePage extends StatelessWidget {
   }
 
   Widget _buildTemperatureCard(BuildContext context, SystemLoaded state) {
-    final temp = state.info?.temperature.toDouble() ?? 0;
+    final system = state.info?.temperature ?? 0;
+    final disk = state.highestDiskTemperature;
+    return GlassPanel(
+        padding: GlassLayout.inset,
+        child: Column(children: [
+          for (final (label, degrees) in [('系统温度', system), ('硬盘最高温度', disk)])
+            if (degrees > 0)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    Icon(CupertinoIcons.thermometer,
+                        color: _getTempColor(degrees.toDouble())),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: Text(context.tr(label),
+                            style: Theme.of(context).textTheme.titleMedium)),
+                    Text('$degrees °C',
+                        style: Theme.of(context).textTheme.titleLarge),
+                  ])),
+        ]));
+  }
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.thermostat, color: _getTempColor(temp)),
-                const SizedBox(width: 8),
-                Text(
-                  '温度',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Text(
-                  '${temp.toStringAsFixed(0)}°C',
-                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    color: _getTempColor(temp),
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _getTempColor(temp).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    temp < 50 ? '正常' : temp < 70 ? '警告' : '危险',
-                    style: TextStyle(
-                      color: _getTempColor(temp),
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+  Widget _physicalDrives(BuildContext context, List<HardDiskInfo> drives) {
+    final type = Theme.of(context).textTheme;
+    return GlassPanel(
+        padding: GlassLayout.inset,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _heading(context, '硬盘状态', CupertinoIcons.layers_fill,
+              const Color(0xff147fee)),
+          for (final (i, disk) in drives.indexed) ...[
+            if (i > 0)
+              const Divider(height: 32)
+            else
+              const SizedBox(height: 18),
+            Row(children: [
+              Icon(
+                  disk.isHealthy
+                      ? CupertinoIcons.layers_fill
+                      : CupertinoIcons.exclamationmark_triangle,
+                  color: disk.isHealthy
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.error),
+              const SizedBox(width: 10),
+              Expanded(child: Text(disk.id, style: type.titleMedium)),
+              if (disk.temperature > 0)
+                Text('${disk.temperature} °C', style: type.titleMedium),
+            ]),
+            if (disk.model.isNotEmpty)
+              Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(disk.model)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 12, runSpacing: 6, children: [
+              for (final text in [
+                if (disk.status.isNotEmpty)
+                  disk.status == 'normal' ? context.tr('正常') : disk.status,
+                if (disk.sizeTotal > 0) disk.capacityText,
+                if (disk.firmware.isNotEmpty) disk.firmware,
+                if (disk.badSector > 0)
+                  '${context.tr("坏扇区")} ${disk.badSector}',
+              ])
+                Text(text, style: type.bodySmall)
+            ])
+          ]
+        ]));
   }
 
   Widget _buildStorageSection(BuildContext context, SystemLoaded state) {
     final volumes = state.storage!;
 
-    return Card(
+    return GlassPanel(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: GlassLayout.inset,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.folder, color: Colors.orange),
-                const SizedBox(width: 8),
-                Text(
-                  '存储空间',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
+            _heading(context, '存储空间', CupertinoIcons.folder_fill,
+                const Color(0xfff59820)),
             const SizedBox(height: 16),
             ...volumes.map((vol) => _buildVolumeItem(context, vol)),
           ],
@@ -364,8 +483,6 @@ class PerformancePage extends StatelessWidget {
   }
 
   Widget _buildVolumeItem(BuildContext context, StorageVolume volume) {
-    final totalGB = volume.totalSize / (1024 * 1024 * 1024);
-    final usedGB = volume.usedSize / (1024 * 1024 * 1024);
     final percent = volume.usedPercent;
 
     return Padding(
@@ -376,7 +493,8 @@ class PerformancePage extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(volume.id),
+              Expanded(
+                  child: Text(volume.name.isEmpty ? volume.id : volume.name)),
               Text(
                 '${percent.toStringAsFixed(1)}%',
                 style: TextStyle(
@@ -395,7 +513,7 @@ class PerformancePage extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '${usedGB.toStringAsFixed(1)} GB / ${totalGB.toStringAsFixed(1)} GB',
+            '${volume.usedSizeText} / ${volume.totalSizeText}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -406,22 +524,14 @@ class PerformancePage extends StatelessWidget {
   Widget _buildDisksSection(BuildContext context, SystemLoaded state) {
     final disks = state.utilization?.disks ?? [];
 
-    return Card(
+    return GlassPanel(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: GlassLayout.inset,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(Icons.storage, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  '硬盘信息',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
+            _heading(context, '硬盘负载', CupertinoIcons.layers_fill,
+                const Color(0xff147fee)),
             const SizedBox(height: 16),
             ...disks.map((disk) => _buildDiskItem(context, disk)),
           ],
@@ -430,115 +540,88 @@ class PerformancePage extends StatelessWidget {
     );
   }
 
-  Widget _buildDiskItem(BuildContext context, dynamic disk) {
-    final displayName = disk.displayName.isNotEmpty ? disk.displayName : disk.device;
+  Widget _buildDiskItem(BuildContext context, DiskInfo disk) {
+    final displayName =
+        disk.displayName.isNotEmpty ? disk.displayName : disk.device;
     final utilization = disk.utilization;
     final isHighUtilization = utilization > 80;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(128),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.storage,
-            color: isHighUtilization ? Colors.orange : Theme.of(context).colorScheme.primary,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  displayName,
-                  style: const TextStyle(fontWeight: FontWeight.w500),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Text(
-                      '使用率: $utilization%',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '读: ${disk.readAccess}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '写: ${disk.writeAccess}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: 50,
-            child: LinearProgressIndicator(
-              value: utilization / 100,
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(displayName)),
+            Text('$utilization%')
+          ]),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+              value: (utilization / 100).clamp(0, 1),
               minHeight: 6,
-              borderRadius: BorderRadius.circular(3),
-              color: _getUsageColor(utilization.toDouble()),
-            ),
-          ),
-        ],
-      ),
-    );
+              borderRadius: BorderRadius.circular(4),
+              color: isHighUtilization
+                  ? Colors.orange
+                  : Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 8),
+          Wrap(spacing: 18, runSpacing: 6, children: [
+            Text('${context.english ? "Reads" : "读取"} ${disk.readAccess}',
+                style: Theme.of(context).textTheme.bodySmall),
+            Text('${context.english ? "Writes" : "写入"} ${disk.writeAccess}',
+                style: Theme.of(context).textTheme.bodySmall),
+          ])
+        ]));
   }
 
-  Widget _buildNetworkInterfacesSection(BuildContext context, SystemLoaded state) {
+  Widget _buildNetworkInterfacesSection(
+      BuildContext context, SystemLoaded state) {
     final interfaces = state.networkInterfaces ?? [];
 
-    return Card(
+    return GlassPanel(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: GlassLayout.inset,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(Icons.wifi, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  '网络接口',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
+            _heading(
+                context, '网络接口', CupertinoIcons.wifi, const Color(0xff0e9a82)),
             const SizedBox(height: 16),
-            ...interfaces.map((iface) => _buildNetworkInterfaceItem(context, iface)),
+            ...interfaces
+                .map((iface) => _buildNetworkInterfaceItem(context, iface)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildNetworkInterfaceItem(BuildContext context, Map<String, dynamic> iface) {
-    final name = iface['name']?.toString() ?? '';
-    final ip = iface['ip']?['ipv4']?['address']?.toString() ?? iface['ip']?.toString() ?? '';
+  Widget _buildNetworkInterfaceItem(
+      BuildContext context, Map<String, dynamic> iface) {
+    final name = (iface['name'] ?? iface['id'])?.toString() ?? '';
+    final address = iface['ip'];
+    final ipv4 = address is Map ? address['ipv4'] : address;
+    final ip = (ipv4 is Map ? ipv4['address'] : ipv4)?.toString() ?? '';
     final mac = iface['mac']?.toString() ?? '';
-    final speed = iface['speed'] ?? 0;
-    final isUp = iface['is_up'] == true || iface['up'] == true;
+    final speed = int.tryParse(iface['speed'].toString()) ?? 0;
+    final isUp = iface['is_up'] == true ||
+        iface['up'] == true ||
+        iface['status'] == 'connected';
+    final statusColor = isUp
+        ? (isNight(context) ? const Color(0xff82e4ad) : const Color(0xff146641))
+        : Theme.of(context).colorScheme.onSurfaceVariant;
 
     return Container(
       padding: const EdgeInsets.all(12),
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(128),
-        borderRadius: BorderRadius.circular(8),
+        color: Theme.of(context)
+            .colorScheme
+            .surfaceContainerHighest
+            .withAlpha(128),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
           Icon(
-            isUp ? Icons.wifi : Icons.wifi_off,
-            color: isUp ? Colors.green : Colors.grey,
+            isUp ? CupertinoIcons.wifi : CupertinoIcons.wifi_slash,
+            color: statusColor,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -547,22 +630,27 @@ class PerformancePage extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(
+                    Flexible(
+                        child: Text(
                       name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w500),
-                    ),
+                    )),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isUp ? Colors.green.withAlpha(32) : Colors.grey.withAlpha(32),
+                        color: statusColor.withValues(alpha: .10),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        isUp ? '在线' : '离线',
+                        isUp ? context.tr('在线') : context.tr('离线'),
                         style: TextStyle(
-                          fontSize: 10,
-                          color: isUp ? Colors.green : Colors.grey,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
                         ),
                       ),
                     ),
@@ -592,32 +680,6 @@ class PerformancePage extends StatelessWidget {
     );
   }
 
-  Widget _buildNoPermissionCard(BuildContext context) {
-    return Card(
-      color: Theme.of(context).colorScheme.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Icon(
-              Icons.lock_outline,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                '当前账号无权访问性能数据，请使用管理员账号登录',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Color _getUsageColor(double percent) {
     if (percent < 60) return Colors.green;
     if (percent < 80) return Colors.orange;
@@ -639,5 +701,29 @@ class PerformancePage extends StatelessWidget {
       return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB/s';
     }
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB/s';
+  }
+}
+
+class _TimeoutSetting extends StatelessWidget {
+  const _TimeoutSetting();
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.watch<AppPreferences>();
+    return GlassPanel(
+        child: ListTile(
+            title: Text(context.tr('请求超时')),
+            subtitle: Text(context.tr('适用于后续 NAS 接口请求')),
+            trailing: DropdownButton<int>(
+                value: prefs.timeout,
+                items: [
+                  for (final seconds in [10, 15, 30, 60, 120])
+                    DropdownMenuItem(
+                        value: seconds,
+                        child:
+                            Text(context.english ? '$seconds s' : '$seconds 秒'))
+                ],
+                onChanged: (v) {
+                  if (v != null) prefs.setTimeout(v);
+                })));
   }
 }

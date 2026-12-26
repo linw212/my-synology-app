@@ -14,12 +14,16 @@ class DownloadLoadTasks extends DownloadEvent {}
 /// 创建下载任务
 class DownloadCreateTask extends DownloadEvent {
   final String url;
+  final String? fileName;
+  final List<int>? fileBytes;
   final String? destination;
   final String? username;
   final String? password;
   final String? unzipPassword;
   DownloadCreateTask({
     required this.url,
+    this.fileName,
+    this.fileBytes,
     this.destination,
     this.username,
     this.password,
@@ -34,7 +38,10 @@ class DownloadDeleteTask extends DownloadEvent {
 }
 
 /// 批量清除已完成下载任务
-class DownloadClearCompleted extends DownloadEvent {}
+class DownloadClearCompleted extends DownloadEvent {
+  final List<String> ids;
+  DownloadClearCompleted(this.ids);
+}
 
 /// 暂停下载任务
 class DownloadPauseTask extends DownloadEvent {
@@ -73,12 +80,18 @@ class DownloadLoading extends DownloadState {}
 
 class DownloadLoaded extends DownloadState {
   final List<DownloadTask> tasks;
-  final DownloadStat? stat;
+  final DownloadStat stat;
+  final String? message;
 
   DownloadLoaded({
     required this.tasks,
-    this.stat,
-  });
+    this.message,
+  }) : stat = DownloadStat(
+          speedDownload: tasks.fold(0, (n, t) => n + t.speed),
+          speedUpload: tasks.fold(0, (n, t) => n + t.uploadSpeed),
+          activeDownload: tasks.where((t) => t.isDownloading).length,
+          activeUpload: tasks.where((t) => t.uploadSpeed > 0).length,
+        );
 
   /// 获取各状态的任务数量
   int get totalCount => tasks.length;
@@ -102,215 +115,137 @@ class DownloadBloc extends Bloc<DownloadEvent, DownloadState> {
   final String _server;
   final String _sid;
   Timer? _refreshTimer;
-  bool _hasPermission = true;
-  bool _isVisible = true;
+  bool _isVisible = false;
+  bool _reading = false;
+  bool _mutating = false;
+  int _revision = 0;
 
-  // 智能轮询间隔
-  static const Duration _activeInterval = Duration(seconds: 2);
-  static const Duration _idleInterval = Duration(seconds: 10);
-
-  DownloadBloc({
-    required SynologyApi api,
-    required String server,
-    required String sid,
-  })  : _api = api,
+  DownloadBloc(
+      {required SynologyApi api, required String server, required String sid})
+      : _api = api,
         _server = server,
         _sid = sid,
         super(DownloadInitial()) {
-    on<DownloadLoadTasks>(_onLoadTasks);
-    on<DownloadCreateTask>(_onCreateTask);
-    on<DownloadDeleteTask>(_onDeleteTask);
-    on<DownloadClearCompleted>(_onClearCompleted);
-    on<DownloadPauseTask>(_onPauseTask);
-    on<DownloadResumeTask>(_onResumeTask);
-    on<DownloadRefresh>(_onRefresh);
-    on<DownloadVisibilityChanged>(_onVisibilityChanged);
-
-    // 启动后自动加载
-    add(DownloadLoadTasks());
-  }
-
-  /// 根据任务状态智能调整轮询间隔
-  void _updateRefreshTimer() {
-    _refreshTimer?.cancel();
-
-    if (!_isVisible) return;
-
-    final currentState = state;
-    final hasActiveTasks = currentState is DownloadLoaded &&
-        currentState.tasks.any((t) => t.isDownloading);
-
-    final interval = hasActiveTasks ? _activeInterval : _idleInterval;
-    _refreshTimer = Timer.periodic(interval, (_) {
-      add(DownloadRefresh());
+    on<DownloadVisibilityChanged>((event, emit) {
+      if (_isVisible == event.isVisible) return;
+      _isVisible = event.isVisible;
+      _refreshTimer?.cancel();
+      if (_isVisible) add(DownloadRefresh());
+    });
+    on<DownloadRefresh>((event, emit) => _load(emit));
+    on<DownloadLoadTasks>((event, emit) => _load(emit));
+    on<DownloadCreateTask>((e, emit) => _run(
+        emit,
+        () => _api.createDownloadTask(
+            server: _server,
+            sid: _sid,
+            uri: e.url,
+            destination: e.destination,
+            username: e.username,
+            password: e.password,
+            unzipPassword: e.unzipPassword,
+            fileName: e.fileName,
+            fileBytes: e.fileBytes)));
+    on<DownloadDeleteTask>((e, emit) => _run(
+        emit,
+        () => _api.deleteDownloadTask(
+            server: _server, sid: _sid, taskId: e.taskId)));
+    on<DownloadPauseTask>((e, emit) => _run(
+        emit,
+        () => _api.pauseDownloadTask(
+            server: _server, sid: _sid, taskId: e.taskId)));
+    on<DownloadResumeTask>((e, emit) => _run(
+        emit,
+        () => _api.resumeDownloadTask(
+            server: _server, sid: _sid, taskId: e.taskId)));
+    on<DownloadRetryTask>((e, emit) => _run(
+        emit,
+        () => _api.retryDownloadTask(
+            server: _server, sid: _sid, taskId: e.taskId)));
+    on<DownloadClearCompleted>((e, emit) async {
+      final current = state;
+      if (current is! DownloadLoaded) return;
+      final ids = current.tasks
+          .where((t) => t.isFinished && e.ids.contains(t.id))
+          .map((t) => t.id);
+      if (ids.isNotEmpty) {
+        await _run(
+            emit,
+            () => _api.deleteDownloadTask(
+                server: _server, sid: _sid, taskId: ids.join(',')));
+      }
     });
   }
 
-  /// 处理页面可见性变化
-  void _onVisibilityChanged(
-    DownloadVisibilityChanged event,
-    Emitter<DownloadState> emit,
-  ) {
-    _isVisible = event.isVisible;
-    if (_isVisible) {
-      add(DownloadRefresh());
-    }
-    _updateRefreshTimer();
-  }
-
-  Future<void> _onLoadTasks(
-    DownloadLoadTasks event,
-    Emitter<DownloadState> emit,
-  ) async {
-    if (!_hasPermission) return;
-
-    emit(DownloadLoading());
-
-    try {
-      // listDownloadTasks 在成功时返回 NAS 内层 data 节点
-      // （形如 {"offset":0,"tasks":[],"total":0}），失败时直接抛异常，
-      // 因此这里无需再判断 success，直接取 tasks 即可。
-      final response = await _api.listDownloadTasks(server: _server, sid: _sid);
-
-      final tasks = (response['tasks'] as List?)
-              ?.map((json) => DownloadTask.fromJson(json))
-              .toList() ??
-          [];
-
-      emit(DownloadLoaded(tasks: tasks));
-      _updateRefreshTimer();
-    } catch (e) {
-      if (SynologyErrorHelper.isSessionExpired(e)) {
-        emit(DownloadSessionExpired());
-      } else if (e.toString().contains('105')) {
-        _hasPermission = false;
-        emit(DownloadError(message: '无权限访问下载管理'));
-      } else {
-        emit(DownloadError(message: '网络错误: $e'));
-      }
-    }
-  }
-
-  Future<void> _onCreateTask(
-    DownloadCreateTask event,
-    Emitter<DownloadState> emit,
-  ) async {
-    try {
-      await _api.createDownloadTask(
-        server: _server,
-        sid: _sid,
-        uri: event.url,
-        destination: event.destination,
-        username: event.username,
-        password: event.password,
-        unzipPassword: event.unzipPassword,
-      );
-
-      // 创建成功后刷新列表
-      add(DownloadLoadTasks());
-    } catch (e) {
-      emit(DownloadError(message: '创建下载任务失败: $e'));
-    }
-  }
-
-  Future<void> _onDeleteTask(
-    DownloadDeleteTask event,
-    Emitter<DownloadState> emit,
-  ) async {
-    try {
-      await _api.deleteDownloadTask(
-        server: _server,
-        sid: _sid,
-        taskId: event.taskId,
-      );
-      add(DownloadLoadTasks());
-    } catch (e) {
-      emit(DownloadError(message: '删除任务失败: $e'));
-    }
-  }
-
-
-  Future<void> _onClearCompleted(
-    DownloadClearCompleted event,
-    Emitter<DownloadState> emit,
-  ) async {
+  void _schedule() {
+    _refreshTimer?.cancel();
+    if (!_isVisible || isClosed || state is DownloadSessionExpired) return;
     final current = state;
-    if (current is! DownloadLoaded) return;
-    final completedIds =
-        current.tasks.where((t) => t.isFinished).map((t) => t.id).toList();
-    if (completedIds.isEmpty) return;
+    final busy = current is DownloadLoaded &&
+        current.tasks.any((t) => t.isDownloading || t.uploadSpeed > 0);
+    _refreshTimer =
+        Timer(Duration(seconds: busy ? 2 : 10), () => add(DownloadRefresh()));
+  }
 
+  Future<void> _run(
+      Emitter<DownloadState> emit, Future<void> Function() action) async {
+    if (_mutating) return;
+    _mutating = true;
+    _refreshTimer?.cancel();
+    ++_revision;
+    _reading = false;
     try {
-      for (final id in completedIds) {
-        await _api.deleteDownloadTask(
-          server: _server,
-          sid: _sid,
-          taskId: id,
-        );
-      }
-      add(DownloadLoadTasks());
+      await action();
     } catch (e) {
+      if (emit.isDone) return;
       if (SynologyErrorHelper.isSessionExpired(e)) {
-        _refreshTimer?.cancel();
         emit(DownloadSessionExpired());
+        return;
+      }
+      final current = state;
+      final message = '操作失败。${SynologyErrorHelper.message(e)}';
+      if (current is DownloadLoaded) {
+        emit(DownloadLoaded(tasks: current.tasks, message: message));
       } else {
-        emit(DownloadError(message: '清除已完成任务失败: $e'));
+        emit(DownloadError(message: message));
       }
+    } finally {
+      _mutating = false;
     }
+    if (!isClosed) add(DownloadRefresh());
   }
 
-  Future<void> _onPauseTask(
-    DownloadPauseTask event,
-    Emitter<DownloadState> emit,
-  ) async {
+  Future<void> _load(Emitter<DownloadState> emit) async {
+    if (_reading || _mutating) return;
+    _reading = true;
+    final revision = ++_revision;
+    final current = state;
+    if (current is! DownloadLoaded) emit(DownloadLoading());
     try {
-      await _api.pauseDownloadTask(
-        server: _server,
-        sid: _sid,
-        taskId: event.taskId,
-      );
-      add(DownloadLoadTasks());
-    } catch (e) {
-      emit(DownloadError(message: '暂停任务失败: $e'));
-    }
-  }
-
-  Future<void> _onResumeTask(
-    DownloadResumeTask event,
-    Emitter<DownloadState> emit,
-  ) async {
-    try {
-      await _api.resumeDownloadTask(
-        server: _server,
-        sid: _sid,
-        taskId: event.taskId,
-      );
-      add(DownloadLoadTasks());
-    } catch (e) {
-      emit(DownloadError(message: '继续任务失败: $e'));
-    }
-  }
-
-  Future<void> _onRefresh(
-    DownloadRefresh event,
-    Emitter<DownloadState> emit,
-  ) async {
-    if (!_hasPermission) return;
-
-    try {
-      final response = await _api.listDownloadTasks(server: _server, sid: _sid);
-
-      final tasks = (response['tasks'] as List?)
-              ?.map((json) => DownloadTask.fromJson(json))
-              .toList() ??
-          [];
-
+      final data = await _api.listDownloadTasks(server: _server, sid: _sid);
+      if (revision != _revision || emit.isDone) return;
+      final tasks = (data['tasks'] as List? ?? const [])
+          .map((json) => DownloadTask.fromJson(json))
+          .toList();
       emit(DownloadLoaded(tasks: tasks));
-      _updateRefreshTimer();
     } catch (e) {
+      if (revision != _revision || emit.isDone) return;
       if (SynologyErrorHelper.isSessionExpired(e)) {
-        _refreshTimer?.cancel();
         emit(DownloadSessionExpired());
+      } else if (current is DownloadLoaded) {
+        emit(DownloadLoaded(
+            tasks: current.tasks,
+            message: '${SynologyErrorHelper.message(e)}。已保留上次结果'));
+      } else {
+        emit(DownloadError(
+            message: SynologyErrorHelper.parseErrorCode(e) == 105
+                ? '无权限访问下载管理'
+                : '获取任务失败。${SynologyErrorHelper.message(e)}'));
+      }
+    } finally {
+      if (revision == _revision) {
+        _reading = false;
+        _schedule();
       }
     }
   }

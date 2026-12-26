@@ -3,6 +3,7 @@ import 'dart:convert';
 class LoginHistory {
   final String server;
   final String username;
+  final String? connectHost;
   final String password;
   final bool useHttps;
   final DateTime loginTime;
@@ -17,6 +18,7 @@ class LoginHistory {
   LoginHistory({
     required this.server,
     required this.username,
+    this.connectHost,
     required this.password,
     required this.useHttps,
     required this.loginTime,
@@ -27,8 +29,10 @@ class LoginHistory {
 
   /// 是否已记住此设备（可以跳过 OTP）
   bool get isTrustedDevice =>
-      deviceId != null && deviceId!.isNotEmpty &&
-      deviceToken != null && deviceToken!.isNotEmpty;
+      deviceId != null &&
+      deviceId!.isNotEmpty &&
+      deviceToken != null &&
+      deviceToken!.isNotEmpty;
 
   LoginHistory copyWith({
     String? server,
@@ -43,6 +47,7 @@ class LoginHistory {
     return LoginHistory(
       server: server ?? this.server,
       username: username ?? this.username,
+      connectHost: connectHost,
       password: password ?? this.password,
       useHttps: useHttps ?? this.useHttps,
       loginTime: loginTime ?? this.loginTime,
@@ -56,6 +61,7 @@ class LoginHistory {
     return {
       'server': server,
       'username': username,
+      if (connectHost != null) 'connectHost': connectHost,
       'password': password,
       'useHttps': useHttps,
       'loginTime': loginTime.toIso8601String(),
@@ -69,6 +75,7 @@ class LoginHistory {
     return LoginHistory(
       server: json['server'] ?? '',
       username: json['username'] ?? '',
+      connectHost: json['connectHost'],
       password: json['password'] ?? '',
       useHttps: json['useHttps'] ?? false,
       loginTime: DateTime.parse(json['loginTime']),

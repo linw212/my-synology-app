@@ -18,8 +18,8 @@ class SynoLoading extends StatelessWidget {
             Text(
               message!,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
             ),
           ],
         ],
@@ -81,7 +81,10 @@ class _SynoSkeletonState extends State<SynoSkeleton>
               end: Alignment.centerRight,
               colors: [
                 Theme.of(context).colorScheme.surfaceContainerHighest,
-                Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerHighest
+                    .withValues(alpha: 0.5),
                 Theme.of(context).colorScheme.surfaceContainerHighest,
               ],
               stops: [

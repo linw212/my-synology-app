@@ -44,7 +44,9 @@ class ThemeBloc extends Bloc<ThemeEvent, ThemeState> {
 
   void _onStarted(ThemeStarted event, Emitter<ThemeState> emit) {
     final themeIndex = _prefs.getInt('theme_mode') ?? 0;
-    final themeMode = ThemeMode.values[themeIndex];
+    final themeMode = themeIndex >= 0 && themeIndex < ThemeMode.values.length
+        ? ThemeMode.values[themeIndex]
+        : ThemeMode.system;
     emit(state.copyWith(themeMode: themeMode));
   }
 

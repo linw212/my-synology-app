@@ -20,30 +20,7 @@ const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
   .split(',')
   .map((h) => h.trim().toLowerCase())
   .filter(Boolean);
-const LOG_FILE = '/tmp/synology_proxy.log';
-
-const SENSITIVE_KEYS = [
-  'passwd',
-  'password',
-  'otp_code',
-  'device_id',
-  'device_token',
-  'api_token',
-  'token',
-  'did',
-  '_sid',
-  'sid',
-  'secret',
-];
-
-function maskSensitive(input) {
-  let out = String(input || '');
-  for (const key of SENSITIVE_KEYS) {
-    out = out.replace(new RegExp(`(${key}=)([^&\s'"]+)`, 'gi'), '$1***');
-    out = out.replace(new RegExp(`("${key}"\s*:\s*")([^"]*)(")`, 'gi'), '$1***$3');
-  }
-  return out;
-}
+const LOG_FILE = process.env.PROXY_LOG_FILE || '/tmp/synology_proxy.log';
 
 // 清空旧日志
 try {
@@ -52,8 +29,7 @@ try {
 
 function logToFile(line) {
   try {
-    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${maskSensitive(line)}
-`);
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${line}\n`);
   } catch (_) {}
 }
 
@@ -79,8 +55,6 @@ const server = http.createServer((req, res) => {
   for (const [k, v] of Object.entries(corsHeaders)) {
     res.setHeader(k, v);
   }
-
-  console.log(`[Proxy] ${req.method} ${maskSensitive(req.url)}`);
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -132,7 +106,9 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  console.log(`[Proxy Target] ${maskSensitive(targetUrl)}`);
+  // 查询串（包括嵌套编码的 URL）及响应正文可能含凭据，日志只记录方法、源站和状态。
+  const requestLabel = `${req.method} ${targetParsed.origin}`;
+  console.log(`[Proxy] ${requestLabel}`);
 
   const isHttps = targetParsed.protocol === 'https:';
   const httpModule = isHttps ? https : http;
@@ -142,7 +118,10 @@ const server = http.createServer((req, res) => {
   delete forwardHeaders['referer'];
   delete forwardHeaders['host'];
   delete forwardHeaders['accept-encoding'];
-  delete forwardHeaders['content-length'];
+  // 请求正文原样转发，保留浏览器发送的长度，兼容不支持分块表单的 CGI。
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    delete forwardHeaders['content-length'];
+  }
 
   const options = {
     hostname: targetParsed.hostname,
@@ -156,37 +135,19 @@ const server = http.createServer((req, res) => {
 
   const proxyReq = httpModule.request(options, (proxyRes) => {
     console.log(
-      `[Proxy Response] ${proxyRes.statusCode} from ${maskSensitive(targetUrl)}`
+      `[Proxy Response] ${proxyRes.statusCode} from ${requestLabel}`
     );
-    logToFile(`STATUS ${proxyRes.statusCode} URL ${targetUrl}`);
+    logToFile(`STATUS ${proxyRes.statusCode} ${requestLabel}`);
 
     const resHeaders = { ...proxyRes.headers };
     setCorsHeaders(req, resHeaders);
-
-    const contentType = resHeaders['content-type'] || '';
-    const isText = /json|text|html/i.test(contentType);
-    if (isText) {
-      let preview = '';
-      proxyRes.on('data', (chunk) => {
-        if (preview.length < 2000) preview += chunk.toString();
-      });
-      proxyRes.on('end', () => {
-        const shown =
-          preview.length > 2000
-            ? preview.substring(0, 2000) + '...[truncated]'
-            : preview;
-        const masked = maskSensitive(shown);
-        console.log(`[Proxy Body] ${masked}`);
-        logToFile(`BODY ${masked}`);
-      });
-    }
 
     res.writeHead(proxyRes.statusCode, resHeaders);
     proxyRes.pipe(res);
   });
 
   proxyReq.on('error', (error) => {
-    console.error(`[Proxy Error] ${error.message} (code: ${error.code})`);
+    console.error(`[Proxy Error] ${requestLabel} ${error.code}`);
     if (!res.headersSent) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: error.message, code: error.code }));
@@ -201,7 +162,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, BIND_HOST, () => {
-  console.log(`CORS Proxy Server running at http://${BIND_HOST}:${PORT}`);
+  console.log(`CORS Proxy Server running at http://${BIND_HOST}:${server.address().port}`);
   if (ALLOWED_HOSTS.length > 0) {
     console.log(`Allowed target hosts: ${ALLOWED_HOSTS.join(', ')}`);
   }

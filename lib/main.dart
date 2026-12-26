@@ -1,18 +1,29 @@
+import 'shared/widgets/glass_lens.dart';
+import 'shared/widgets/glass.dart';
+import 'shared/widgets/glass_dock.dart';
+import 'app/l10n.dart';
+import 'dart:async';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
+import 'core/settings/preferences.dart';
+import 'core/settings/alerts.dart';
+import 'features/settings/pages/app_options.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app/routes/app_router.dart';
 import 'core/api/synology_api.dart';
+import 'core/activity/activity_cubit.dart';
 import 'core/api/json_transformer.dart';
-import 'core/utils/safe_log.dart';
 import 'core/api/synology_photos_api.dart';
 import 'core/auth/repositories/auth_repository.dart';
 import 'core/auth/bloc/auth_bloc.dart';
 import 'core/system/bloc/system_bloc.dart';
+import 'core/system/models/metrics_history.dart';
 import 'core/system/repositories/system_repository.dart';
 import 'core/file/bloc/file_bloc.dart';
 import 'core/file/repositories/file_repository.dart';
@@ -22,6 +33,7 @@ import 'core/downloads/bloc/download_bloc.dart';
 import 'core/theme/bloc/theme_bloc.dart';
 import 'core/crypto/crypto_service.dart';
 import 'features/dashboard/pages/dashboard_page.dart';
+import 'features/performance/pages/performance_page.dart';
 import 'features/files/pages/files_page.dart';
 import 'features/gallery/pages/gallery_page.dart';
 import 'features/downloads/pages/downloads_page.dart';
@@ -43,17 +55,8 @@ void main() async {
     SemanticsBinding.instance.ensureSemantics();
   }
 
-  // 仅在调试模式下安全加载 .env，避免缺失 .env 文件时启动崩溃或生产环境误加载调试凭据
-  if (kDebugMode) {
-    try {
-      await dotenv.load(fileName: '.env');
-    } catch (e) {
-      SafeLog.debug('[Main] 未找到 .env 文件，跳过调试环境变量加载: $e');
-    }
-  }
-
   // 初始化加密服务
-  await CryptoService.init();
+  await Future.wait([CryptoService.init(), prepareGlass()]);
 
   final prefs = await SharedPreferences.getInstance();
   final dio = createApiDio();
@@ -87,6 +90,8 @@ class SynologyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
+        BlocProvider(
+            create: (_) => AppPreferences(prefs, onTimeout: api.setTimeout)),
         BlocProvider<ThemeBloc>(
           create: (_) => ThemeBloc(prefs)..add(const ThemeStarted()),
         ),
@@ -96,102 +101,89 @@ class SynologyApp extends StatelessWidget {
       ],
       child: BlocBuilder<ThemeBloc, ThemeState>(
         builder: (context, themeState) {
+          final language =
+              context.select<AppPreferences, String>((p) => p.language);
+          final router = AppRouter((path) =>
+              DeviceGate(child: BlocBuilder<AuthBloc, AuthState>(
+                builder: (context, authState) {
+                  if (authState is AuthInitial) {
+                    return const _LoadingScreen();
+                  }
+                  if (authState is Authenticated) {
+                    final server = authRepo.server;
+                    final sid = authRepo.sessionId;
+                    if (server != null && sid != null) {
+                      return MultiBlocProvider(
+                        key: ObjectKey(authState),
+                        providers: [
+                          BlocProvider(create: (_) => ActivityCubit()),
+                          BlocProvider<SystemBloc>(
+                            create: (_) => SystemBloc(
+                              repository: SystemRepository(api),
+                              history: MetricsHistory(prefs,
+                                  'metrics.$server.${authState.user.username}'),
+                              server: server,
+                              sid: sid,
+                            ),
+                          ),
+                          BlocProvider<FileBloc>(
+                            create: (context) => FileBloc(
+                              onActivity: context.read<ActivityCubit>().record,
+                              repository: FileRepository(api),
+                              server: server,
+                              sid: sid,
+                            ),
+                          ),
+                          BlocProvider<DownloadBloc>(
+                            create: (_) => DownloadBloc(
+                              api: api,
+                              server: server,
+                              sid: sid,
+                            ),
+                          ),
+                          BlocProvider<GalleryBloc>(
+                            create: (_) => GalleryBloc(
+                              repository: GalleryRepository(photosApi, api),
+                              server: server,
+                              sid: sid,
+                            ),
+                          ),
+                        ],
+                        child: MultiBlocListener(
+                          listeners: [
+                            BlocListener<SystemBloc, SystemState>(
+                              listenWhen: (prev, curr) =>
+                                  curr is SystemSessionExpired,
+                              listener: (context, _) {
+                                context
+                                    .read<AuthBloc>()
+                                    .add(const AuthRefreshSession());
+                              },
+                            ),
+                          ],
+                          child: MainShell(initialPath: path),
+                        ),
+                      );
+                    }
+                    return const _LoadingScreen();
+                  }
+                  return const LoginPage();
+                },
+              )));
           return MaterialApp(
+            locale: Locale(language),
+            supportedLocales: const [Locale('zh'), Locale('en')],
+            localizationsDelegates: const [
+              NasLanguage(),
+              ...GlobalMaterialLocalizations.delegates
+            ],
             title: 'My Synology NAS',
             debugShowCheckedModeBanner: false,
             theme: themeState.lightTheme,
             darkTheme: themeState.darkTheme,
             themeMode: themeState.themeMode,
-            home: BlocBuilder<AuthBloc, AuthState>(
-              builder: (context, authState) {
-                if (authState is AuthInitial) {
-                  return const _LoadingScreen();
-                }
-                if (authState is Authenticated) {
-                  final server = authRepo.server;
-                  final sid = authRepo.sessionId;
-                  if (server != null && sid != null) {
-                    return MultiBlocProvider(
-                      key: ValueKey('shell-$server-$sid'),
-                      providers: [
-                        BlocProvider<SystemBloc>(
-                          create: (_) => SystemBloc(
-                            repository: SystemRepository(api),
-                            server: server,
-                            sid: sid,
-                          ),
-                        ),
-                        BlocProvider<FileBloc>(
-                          create: (_) => FileBloc(
-                            repository: FileRepository(api),
-                            server: server,
-                            sid: sid,
-                          ),
-                        ),
-                        BlocProvider<DownloadBloc>(
-                          create: (_) => DownloadBloc(
-                            api: api,
-                            server: server,
-                            sid: sid,
-                          ),
-                        ),
-                        BlocProvider<GalleryBloc>(
-                          create: (_) => GalleryBloc(
-                            repository: GalleryRepository(photosApi, api),
-                            server: server,
-                            sid: sid,
-                          ),
-                        ),
-                      ],
-                      child: MultiBlocListener(
-                        listeners: [
-                          BlocListener<SystemBloc, SystemState>(
-                            listenWhen: (prev, curr) =>
-                                curr is SystemSessionExpired,
-                            listener: (context, _) {
-                              context
-                                  .read<AuthBloc>()
-                                  .add(const AuthRefreshSession());
-                            },
-                          ),
-                          BlocListener<FileBloc, FileState>(
-                            listenWhen: (prev, curr) =>
-                                curr is FileSessionExpired,
-                            listener: (context, _) {
-                              context
-                                  .read<AuthBloc>()
-                                  .add(const AuthRefreshSession());
-                            },
-                          ),
-                          BlocListener<DownloadBloc, DownloadState>(
-                            listenWhen: (prev, curr) =>
-                                curr is DownloadSessionExpired,
-                            listener: (context, _) {
-                              context
-                                  .read<AuthBloc>()
-                                  .add(const AuthRefreshSession());
-                            },
-                          ),
-                          BlocListener<GalleryBloc, GalleryState>(
-                            listenWhen: (prev, curr) =>
-                                curr is GallerySessionExpired,
-                            listener: (context, _) {
-                              context
-                                  .read<AuthBloc>()
-                                  .add(const AuthRefreshSession());
-                            },
-                          ),
-                        ],
-                        child: const MainShell(),
-                      ),
-                    );
-                  }
-                  return const MainShell();
-                }
-                return const LoginPage();
-              },
-            ),
-            onGenerateRoute: AppRouter.generateRoute,
+            onGenerateInitialRoutes: router.initialRoutes,
+            onGenerateRoute: router.generateRoute,
           );
         },
       ),
@@ -204,27 +196,190 @@ class _LoadingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return const GlassScaffold(
       body: Center(
-        child: CircularProgressIndicator(),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          NasMark(),
+          SizedBox(height: 24),
+          CircularProgressIndicator.adaptive()
+        ]),
       ),
     );
   }
 }
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  final String initialPath;
+  const MainShell({super.key, this.initialPath = '/'});
 
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_key);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _checkTimeout());
+    if (widget.initialPath != '/') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final tab = AppRouter.tabs[widget.initialPath];
+        if (tab != null) {
+          _selectTab(tab);
+        } else {
+          openPerformance(context, widget.initialPath.split('/').last);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _scroll) {
+      controller.dispose();
+    }
+    _timer.cancel();
+    HardwareKeyboard.instance.removeHandler(_key);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointer);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  bool _wasPaused = false;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _wasPaused = true;
+    if (state == AppLifecycleState.resumed) {
+      _checkTimeout();
+      if (_wasPaused && _timer.isActive) {
+        context.read<AuthBloc>().add(const AuthResumed());
+      }
+      _wasPaused = false;
+    }
+    if (_currentIndex == 3) {
+      _downloadsVisible(state == AppLifecycleState.resumed);
+    }
+  }
+
+  DateTime _active = DateTime.now();
+  late final Timer _timer;
+  void _pointer(PointerEvent event) {
+    if (event is PointerDownEvent ||
+        event is PointerSignalEvent ||
+        event is PointerMoveEvent) {
+      _recordActivity();
+    }
+  }
+
+  bool _key(KeyEvent event) {
+    _recordActivity();
+    return false;
+  }
+
+  void _recordActivity() {
+    if (!_timer.isActive) return;
+    _checkTimeout();
+    if (!_timer.isActive) return;
+    _active = DateTime.now();
+    context.read<AppPreferences>().touched(_active);
+  }
+
+  void _checkTimeout() {
+    final minutes = context.read<AppPreferences>().idleMinutes;
+    if (minutes > 0 &&
+        DateTime.now().difference(_active).inMinutes >= minutes) {
+      _timer.cancel();
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      context.read<AuthBloc>().add(const AuthLogoutRequested());
+    }
+  }
+
+  void _notify(String key, String message) {
+    final prefs = context.read<AppPreferences>();
+    if (!prefs.enabled(key)) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+    if (prefs.enabled('browserAlerts')) showAlert(message);
+  }
+
+  final _statuses = <String, String>{};
+  void _downloadUpdate(BuildContext context, DownloadState state) {
+    if (state is DownloadSessionExpired) {
+      _refreshSession(context, state);
+      return;
+    }
+    if (state is! DownloadLoaded) return;
+    for (final task in state.tasks) {
+      final previous = _statuses[task.id];
+      if (previous != null &&
+          previous != task.status &&
+          (task.isFinished || task.isError)) {
+        context
+            .read<ActivityCubit>()
+            .record('${task.statusText} · ${task.title}');
+        _notify('notifyDownload', task.isFinished ? '有下载任务已完成' : '有下载任务失败');
+      }
+    }
+    _statuses
+      ..clear()
+      ..addEntries(state.tasks.map((task) => MapEntry(task.id, task.status)));
+  }
+
+  void _downloadsVisible(bool visible) {
+    context
+        .read<DownloadBloc>()
+        .add(DownloadVisibilityChanged(isVisible: visible));
+  }
+
+  final _gallery = GlobalKey<GalleryPageState>();
+  final _files = GlobalKey<FilesPageState>();
+  final _scroll = List.generate(5, (_) => ScrollController());
+
+  void _back() {
+    if (_currentIndex == 1 && _files.currentState?.handleBack() == true) return;
+    if (_currentIndex == 2 && _gallery.currentState?.handleBack() == true) {
+      return;
+    }
+    _selectTab(0);
+  }
+
+  void _selectTab(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (index == _currentIndex) {
+      final scroll = _scroll[index];
+      if (scroll.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          scroll.jumpTo(0);
+        } else {
+          scroll.animateTo(0,
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic);
+        }
+      }
+      return;
+    }
+    if (index == 3 || _currentIndex == 3) _downloadsVisible(index == 3);
+    setState(() {
+      _currentIndex = index;
+      _initializedPages[index] ??= _buildPageForIndex(index);
+    });
+  }
+
+  void _refreshSession(BuildContext context, Object? state) {
+    context.read<AuthBloc>().add(const AuthRefreshSession());
+  }
+
+  bool _gallerySelecting = false;
+  bool _filesSelecting = false;
   int _currentIndex = 0;
 
   // 懒加载 Tab：仅在首次切换到对应页面时初始化，避免启动时同时触发 5 个页面的网络请求
   late final List<Widget?> _initializedPages = [
-    const DashboardPage(),
+    DashboardPage(onNavigate: _selectTab),
     null,
     null,
     null,
@@ -234,13 +389,37 @@ class _MainShellState extends State<MainShell> {
   Widget _buildPageForIndex(int index) {
     switch (index) {
       case 0:
-        return const DashboardPage();
+        return DashboardPage(onNavigate: _selectTab);
       case 1:
-        return const FilesPage();
+        return BlocListener<FileBloc, FileState>(
+          listenWhen: (_, state) => state is! FileMessage,
+          listener: (context, state) {
+            if (state is FileSessionExpired) _refreshSession(context, state);
+            final selecting =
+                state is FileListLoaded && state.isMultiSelectMode;
+            if (selecting != _filesSelecting) {
+              setState(() => _filesSelecting = selecting);
+            }
+          },
+          child: FilesPage(key: _files),
+        );
       case 2:
-        return const GalleryPage();
+        return BlocListener<GalleryBloc, GalleryState>(
+          listenWhen: (_, state) => state is GallerySessionExpired,
+          listener: _refreshSession,
+          child: GalleryPage(
+              key: _gallery,
+              onSelectionChanged: (active) {
+                if (_gallerySelecting != active) {
+                  setState(() => _gallerySelecting = active);
+                }
+              }),
+        );
       case 3:
-        return const DownloadsPage();
+        return BlocListener<DownloadBloc, DownloadState>(
+          listener: _downloadUpdate,
+          child: const DownloadsPage(),
+        );
       case 4:
         return const SettingsPage();
       default:
@@ -250,51 +429,45 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: List<Widget>.generate(
-          _initializedPages.length,
-          (i) => _initializedPages[i] ?? const SizedBox.shrink(),
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
-        onDestinationSelected: (index) {
-          SafeLog.debug('[MainShell] tab tapped: $index');
-          setState(() {
-            _currentIndex = index;
-            _initializedPages[index] ??= _buildPageForIndex(index);
-          });
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: '首页',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.folder_outlined),
-            selectedIcon: Icon(Icons.folder),
-            label: '文件',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.photo_library_outlined),
-            selectedIcon: Icon(Icons.photo_library),
-            label: '图库',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.download_outlined),
-            selectedIcon: Icon(Icons.download),
-            label: '下载',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outlined),
-            selectedIcon: Icon(Icons.person),
-            label: '我的',
-          ),
-        ],
-      ),
-    );
+    return BlocListener<SystemBloc, SystemState>(
+        listenWhen: (old, next) =>
+            next is SystemLoaded &&
+            next.info?.temperatureWarn == true &&
+            (old is! SystemLoaded || old.info?.temperatureWarn != true),
+        listener: (_, state) => _notify('notifyTemp', 'NAS 温度过高，请检查散热'),
+        child: BlocListener<AuthBloc, AuthState>(
+            listenWhen: (old, next) => old is Authenticated,
+            listener: (context, state) =>
+                Navigator.of(context).popUntil((r) => r.isFirst),
+            child: PopScope(
+                canPop: _currentIndex == 0,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (!didPop && _currentIndex != 0) _back();
+                },
+                child: GlassScaffold(
+                  extendBody: false,
+                  body: SafeArea(
+                      bottom: false,
+                      child: IndexedStack(
+                        index: _currentIndex,
+                        children: List.generate(_initializedPages.length, (i) {
+                          final page = _initializedPages[i];
+                          if (page == null) return const SizedBox.shrink();
+                          return TickerMode(
+                              enabled: _currentIndex == i,
+                              child: PrimaryScrollController(
+                                  controller: _scroll[i],
+                                  child: i == 0 || i == 4
+                                      ? page
+                                      : SafeArea(top: false, child: page)));
+                        }),
+                      )),
+                  bottomNavigationBar: (_currentIndex == 1 &&
+                              _filesSelecting) ||
+                          (_currentIndex == 2 && _gallerySelecting) ||
+                          MediaQuery.viewInsetsOf(context).bottom > 0
+                      ? null
+                      : GlassDock(index: _currentIndex, onSelect: _selectTab),
+                ))));
   }
 }

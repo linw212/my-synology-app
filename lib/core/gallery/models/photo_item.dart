@@ -2,6 +2,7 @@
 class PhotoItem {
   final String id;
   final String path;
+  final int? folderId;
   final String name;
   final String? thumbnailUrl;
   final String? originalUrl;
@@ -20,6 +21,7 @@ class PhotoItem {
   const PhotoItem({
     required this.id,
     required this.path,
+    this.folderId,
     required this.name,
     this.thumbnailUrl,
     this.originalUrl,
@@ -36,6 +38,7 @@ class PhotoItem {
   factory PhotoItem.fromMap(Map<String, dynamic> data) {
     return PhotoItem(
       id: data['id']?.toString() ?? '',
+      folderId: _parseInt(data['folder_id']),
       path: data['path']?.toString() ?? '',
       name: data['name']?.toString() ?? '',
       thumbnailUrl: data['thumbnail_url']?.toString(),
@@ -53,8 +56,9 @@ class PhotoItem {
 
   bool get isVideo => type == 'video';
 
-  DateTime? get takenDate =>
-      dateTaken != null ? DateTime.fromMillisecondsSinceEpoch(dateTaken! * 1000) : null;
+  DateTime? get takenDate => dateTaken != null
+      ? DateTime.fromMillisecondsSinceEpoch(dateTaken! * 1000)
+      : null;
 }
 
 /// 相册

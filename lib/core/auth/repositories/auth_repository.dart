@@ -1,105 +1,176 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../api/nas_connection.dart';
 import '../../api/synology_api.dart';
-import '../../utils/safe_log.dart';
+import '../../crypto/crypto_service.dart';
+import '../../api/nas_address.dart';
+import '../../api/nas_transport.dart';
 import '../models/login_history.dart';
 import '../models/login_result.dart';
 import '../models/user.dart';
 import 'login_history_repository.dart';
 
 class AuthRepository {
+  static const _sessionKey = 'synology_session';
+
   final SynologyApi _api;
   final SharedPreferences _prefs;
   final LoginHistoryRepository _historyRepository;
 
   User? _currentUser;
   String? _sessionId;
-  String? _server; // API 调用用的完整 URL（含协议端口）
-  String? _displayServer; // 展示用 URL（用户原始输入）
-  String? _username;
-  String? _password; // 保存最近一次登录密码（用于 OTP 验证）
+  String? _server;
+  String? _source;
+  String? _route;
+  String? _pendingEndpoint;
 
-  AuthRepository(this._api, this._prefs)
-      : _historyRepository = LoginHistoryRepository(_prefs);
+  Future<String> testConnection(NasAddress address) async {
+    setNasRoute(address.server, address.connectHost);
+    try {
+      return await _api.prepareConnection(address.server);
+    } finally {
+      setNasRoute(_server ?? '', _route);
+    }
+  }
+
+  // 只有正在等待验证码的登录才需要暂存密码。
+  LoginHistory? _pending;
+  String? _pendingDisplay;
+  bool _rememberPassword = false;
+
+  final DateTime Function() _now;
+  final _attempts = <(String, String), (int, DateTime)>{};
+
+  AuthRepository(this._api, this._prefs, {DateTime Function()? now})
+      : _now = now ?? DateTime.now,
+        _historyRepository = LoginHistoryRepository(_prefs);
 
   User? get currentUser => _currentUser;
   String? get sessionId => _sessionId;
   String? get server => _server;
 
+  /// 只从本地恢复候选会话，验证完成前不进入主界面。
   Future<bool> isAuthenticated() async {
-    _sessionId = _prefs.getString('session_id');
-    if (_sessionId == null) return false;
-
     try {
-      final savedUsername = _prefs.getString('username');
-      final savedServer = _prefs.getString('server');
-      _server = savedServer;
-      _username = savedUsername;
-
-      if (savedUsername != null && savedServer != null) {
-        _currentUser = User(
-          id: '1',
-          username: savedUsername,
-          server: savedServer,
-          isAdmin: false,
-        );
-        return true;
-      }
-      return false;
-    } catch (e) {
-      await logout();
-      return false;
+      if (!await _restoreLocal()) return false;
+      await verifySession();
+      return true;
+    } catch (_) {
+      await discardSession();
+      rethrow;
     }
   }
 
-  /// 使用 device_token 跳过 OTP 直接登录
-  /// 失败时抛出 DEVICE_TOKEN_INVALID 异常，需要 fallback 到账号密码登录
-  Future<LoginResult> loginByDevice(LoginHistory history) async {
-    if (!history.isTrustedDevice) {
-      throw Exception('设备未信任，需要先通过 OTP 验证');
+  Future<void> verifySession() async {
+    final cancel = CancelToken();
+    await _api
+        .checkSession(_server!, _sessionId!, cancel)
+        .timeout(const Duration(seconds: 10), onTimeout: () {
+      cancel.cancel();
+      throw TimeoutException('检查登录超时');
+    });
+  }
+
+  // 已断线时不再向旧地址发送 logout 或尝试密码登录。
+  Future<void> discardSession() async {
+    setNasRoute('', null);
+    await _clearSession();
+  }
+
+  Future<bool> _restoreLocal() async {
+    await _historyRepository.migrateLegacyHistory();
+    final minutes = _prefs.getInt('idleMinutes') ?? 0;
+    final last = _prefs.getInt('lastActivity');
+    if (minutes > 0 &&
+        (last == null ||
+            _now().millisecondsSinceEpoch - last >= minutes * 60000)) {
+      await _clearSession();
+      return false;
     }
-    
-    // 解密密码
-    final decryptedPassword = await _historyRepository.getDecryptedPassword(history);
-    if (decryptedPassword.isEmpty) {
-      throw Exception('历史记录中没有密码，请重新输入');
+    final saved = await CryptoService.storage.read(key: _sessionKey);
+    if (saved != null) {
+      final session = jsonDecode(saved) as Map<String, dynamic>;
+      await _clearLegacySession();
+      final source =
+          session['source'] as String? ?? session['server'] as String;
+      // 中继租约和端口可能变化。重启后重新核对 ID，再恢复当前会话。
+      final target = NasAddress.quickId(source) == null
+          ? session['server'] as String
+          : await _api
+              .prepareConnection(source)
+              .timeout(const Duration(seconds: 12));
+      _restore(session['sid'], target, session['username'], session['display'],
+          source: source, route: session['connectHost']);
+      return true;
     }
+    final sid = _prefs.getString('session_id');
+    final username = _prefs.getString('username');
+    final display = _prefs.getString('server');
+    if (sid == null || sid.isEmpty || username == null || display == null) {
+      await _clearLegacySession();
+      return false;
+    }
+    final server = SynologyApi.normalizeServer(display);
+    await _saveSession(sid, server, username, display);
+    _restore(sid, server, username, display);
+    return true;
+  }
 
-    // 先把账号密码/服务器信息设置到 api 内部，
-    // 这样如果 device_id 失效、需要走 OTP，verifyOtp 也能拿到这些值
-    _server = history.server;
-    _displayServer = history.server;
-    _username = history.username;
-    _password = decryptedPassword;
+  void _restore(String sid, String server, String username, String display,
+      {String? source, String? route}) {
+    _source = source ?? server;
+    _route = route;
+    setNasRoute(server, route);
+    _sessionId = sid;
+    _server = server;
+    _currentUser = User(id: '1', username: username, server: display);
+  }
 
-    final result = await _api.loginByDevice(
-      server: history.server,
-      account: history.username,
-      password: decryptedPassword,
-      deviceId: history.deviceId!,
-      deviceToken: history.deviceToken!,
-      session: 'webui',
+  Future<void> _saveSession(
+      String sid, String server, String username, String display,
+      {String? source, String? route}) async {
+    if ((_prefs.getInt('idleMinutes') ?? 0) > 0) {
+      await _prefs.setInt('lastActivity', _now().millisecondsSinceEpoch);
+    }
+    await CryptoService.storage.write(
+      key: _sessionKey,
+      value: jsonEncode({
+        'sid': sid,
+        'source': source ?? server,
+        if (route != null) 'connectHost': route,
+        'server': server,
+        'username': username,
+        'display': display
+      }),
     );
+    await _clearLegacySession();
+  }
 
-    _sessionId = result['sid'];
-    _prefs.setString('session_id', _sessionId!);
-    _prefs.setString('username', _username!);
-    _prefs.setString('server', _displayServer!);
-
-    _currentUser = User(
-      id: '1',
-      username: _username!,
-      server: _displayServer!,
-    );
-
-    // 更新历史记录的登录时间（保留 device_token）
-    final updated = history.copyWith(loginTime: DateTime.now());
-    await _historyRepository.addHistory(updated);
-
-    return LoginResult(
-      requiresOtp: false,
-      user: _currentUser,
-    );
+  Future<Map<String, dynamic>> _authenticate(LoginHistory account,
+      Future<Map<String, dynamic>> Function() request) async {
+    final key = (account.server, account.username.trim().toLowerCase());
+    final now = _now();
+    _attempts.removeWhere((_, entry) => !entry.$2.isAfter(now));
+    final previous = _attempts[key];
+    if (previous != null && previous.$1 >= 5) {
+      throw NasNotice(
+          '尝试次数过多，请在 ${previous.$2.difference(now).inSeconds + 1} 秒后重试');
+    }
+    try {
+      final result = await request();
+      if (result['requiresOtp'] != true) _attempts.remove(key);
+      return result;
+    } on CredentialRejected {
+      final count = (previous?.$1 ?? 0) + 1;
+      _attempts[key] = (count, _now().add(const Duration(minutes: 1)));
+      if (count >= 5) throw const NasNotice('连续验证失败，已暂停登录 1 分钟');
+      rethrow;
+    }
   }
 
   Future<LoginResult> login({
@@ -107,47 +178,54 @@ class AuthRepository {
     required String username,
     required String password,
     String? displayServer,
+    bool rememberPassword = true,
+    LoginHistory? trustedDevice,
+    String? connectHost,
+    bool discover = false,
   }) async {
-    _server = server;
-    _displayServer = displayServer ?? server;
-    _username = username;
-    _password = password;
-    _prefs.setString('server', _displayServer!);
-    _prefs.setString('username', username);
-
-    final result = await _api.login(
-      server: server,
+    cancelOtp();
+    final endpoint = SynologyApi.normalizeServer(server);
+    if (password.isEmpty) throw const NasNotice('请输入密码');
+    if (trustedDevice != null &&
+        (SynologyApi.normalizeServer(trustedDevice.server) != endpoint ||
+            trustedDevice.username != username)) {
+      trustedDevice = null;
+    }
+    final display = displayServer ?? server;
+    final history = LoginHistory(
+      server: endpoint,
+      connectHost: connectHost,
       username: username,
       password: password,
-      session: 'webui',
+      useHttps: endpoint.startsWith('https://'),
+      loginTime: DateTime.now(),
+      deviceId: trustedDevice?.deviceId,
+      deviceToken: trustedDevice?.deviceToken,
+      deviceName: trustedDevice?.deviceName,
     );
-
-    if (result['sid'] != null) {
-      _sessionId = result['sid'];
-      _prefs.setString('session_id', _sessionId!);
-
-      _currentUser = User(
-        id: '1',
-        username: username,
-        server: _displayServer!,
-      );
-
-      // 不带 OTP 的成功登录也要保存到历史（无 device_token）
-      await _historyRepository.addHistory(LoginHistory(
-        server: _displayServer!,
-        username: username,
-        password: password,
-        useHttps: _displayServer!.startsWith('https://'),
-        loginTime: DateTime.now(),
-      ));
-
-      return LoginResult(
-        requiresOtp: false,
-        user: _currentUser,
-      );
+    late String target;
+    late Map<String, dynamic> result;
+    setNasRoute(endpoint, connectHost);
+    try {
+      result = await _authenticate(history, () async {
+        target = await _api.prepareConnection(endpoint,
+            discover: discover && endpoint.startsWith('https://'));
+        return _api.login(
+            server: target,
+            username: username,
+            password: password,
+            session: 'webui',
+            deviceId: history.deviceId);
+      });
+    } catch (_) {
+      setNasRoute(_server ?? '', _route);
+      rethrow;
     }
-
     if (result['requiresOtp'] == true) {
+      _pendingEndpoint = target;
+      _pending = history;
+      _pendingDisplay = display;
+      _rememberPassword = rememberPassword;
       return LoginResult(
         requiresOtp: true,
         token: result['token'],
@@ -155,150 +233,134 @@ class AuthRepository {
       );
     }
 
-    throw Exception('登录失败');
+    final user = await _complete(
+        result['sid'], target, history, display, rememberPassword);
+    return LoginResult(requiresOtp: false, user: user);
+  }
+
+  Future<User> _complete(String sid, String target, LoginHistory history,
+      String display, bool remember) async {
+    if (sid.isEmpty) throw const NasNotice('未收到有效会话');
+    if (remember) {
+      await _historyRepository.addHistory(history);
+      await _saveSession(sid, target, history.username, display,
+          source: history.server, route: history.connectHost);
+    } else {
+      // 临时登录不留下可恢复的会话，也不复用该账号此前保存的密码。
+      await _clearSession();
+      await _historyRepository.removeHistory(history);
+    }
+    _restore(sid, target, history.username, display,
+        source: history.server, route: history.connectHost);
+    cancelOtp();
+    return _currentUser!;
+  }
+
+  void cancelOtp() {
+    if (_pending != null) setNasRoute(_server ?? '', _route);
+    _pendingEndpoint = null;
+    _pending = null;
+    _pendingDisplay = null;
+    _rememberPassword = false;
   }
 
   Future<User> verifyOtp({
     required String token,
     required String otp,
-    bool trustDevice = true,
+    bool trustDevice = false,
   }) async {
-    // device_name 用浏览器/客户端标识
+    final pending = _pending;
+    if (pending == null) throw const NasNotice('请重新登录');
     const deviceName = 'MySynologyApp';
-
-    final result = await _api.verifyOtp(
-      server: _server!,
-      token: token,
-      otp: otp,
-      session: 'webui',
-      deviceName: deviceName,
-      enableDeviceToken: trustDevice,
-    );
-
-    _sessionId = result['sid'];
-    _prefs.setString('session_id', _sessionId!);
-    _prefs.setString('username', _username!);
-    _prefs.setString('server', _displayServer ?? _server!);
-
-    // 始终保存到历史记录（device_token 是可选的"信任设备"机制）
-    final did = result['did'] as String?;
-    final deviceToken = result['device_token'] as String?;
+    final trust = trustDevice && _rememberPassword;
+    final result = await _authenticate(
+        pending,
+        () => _api.verifyOtp(
+              server: _pendingEndpoint!,
+              username: pending.username,
+              password: pending.password,
+              token: token,
+              otp: otp,
+              session: 'webui',
+              deviceName: deviceName,
+              enableDeviceToken: trust,
+            ));
+    // 验证后重新生成记录，不沿用可能已被撤销的设备令牌。
     final history = LoginHistory(
-      server: _displayServer ?? _server!,
-      username: _username!,
-      password: _password ?? '',
-      useHttps: (_displayServer ?? _server)!.startsWith('https://'),
+      server: pending.server,
+      connectHost: pending.connectHost,
+      username: pending.username,
+      password: pending.password,
+      useHttps: pending.useHttps,
       loginTime: DateTime.now(),
-      deviceId: did,
-      deviceToken: deviceToken,
-      deviceName: deviceName,
+      deviceId: trust ? result['did'] : null,
+      deviceToken: trust ? result['device_token'] : null,
+      deviceName: trust ? deviceName : null,
     );
-    await _historyRepository.addHistory(history);
-
-    _currentUser = User(
-      id: '1',
-      username: _username!,
-      server: _displayServer ?? _server!,
-    );
-
-    return _currentUser!;
+    return _complete(result['sid'], _pendingEndpoint!, history,
+        _pendingDisplay!, _rememberPassword);
   }
 
-  Future<void> saveHistory({
-    required bool rememberPassword,
-    String? deviceId,
-    String? deviceToken,
-    String? deviceName,
-  }) async {
-    if (!rememberPassword) return;
-    if (_server == null || _username == null) return;
-
-    final existing = _historyRepository.getHistory().firstWhere(
-          (h) => h.server == _server && h.username == _username,
-          orElse: () => LoginHistory(
-            server: _server!,
-            username: _username!,
-            password: _password ?? '',
-            useHttps: _server!.startsWith('https://'),
-            loginTime: DateTime.now(),
-          ),
-        );
-
-    final updated = existing.copyWith(
-      server: _server,
-      username: _username,
-      password: _password ?? existing.password,
-      useHttps: _server!.startsWith('https://'),
-      loginTime: DateTime.now(),
-      deviceId: deviceId ?? existing.deviceId,
-      deviceToken: deviceToken ?? existing.deviceToken,
-      deviceName: deviceName ?? existing.deviceName,
-    );
-
-    await _historyRepository.addHistory(updated);
-  }
-
-  /// 静默重登录（SID 过期时调用）
-  /// 优先用 device_token，失败再用存储的密码
-  /// 成功返回 true，失败返回 false（需要用户手动登录）
-  Future<bool> refreshSession() async {
-    if (_server == null || _username == null) return false;
-
-    // 找到匹配的历史记录
-    final histories = _historyRepository.getHistory();
-    LoginHistory? match;
-    try {
-      match = histories.firstWhere(
-        (h) => h.server == _server && h.username == _username,
+  Future<LoginResult> loginFromHistory(LoginHistory history,
+          {String? displayServer, bool discover = false}) =>
+      login(
+        discover: discover,
+        connectHost: history.connectHost,
+        displayServer: displayServer ??
+            NasAddress(history.server, connectHost: history.connectHost).label,
+        server: history.server,
+        username: history.username,
+        password: history.password,
+        trustedDevice: history.isTrustedDevice ? history : null,
       );
-    } catch (_) {
-      match = null;
-    }
 
-    // 方案1: 用 device_token 登录（跳过 OTP）
-    if (match != null && match.isTrustedDevice) {
-      try {
-        final result = await loginByDevice(match);
-        if (result.user != null) return true;
-      } catch (e) {
-        SafeLog.debug('[AuthRepo] device_token 重登录失败: $e');
+  /// 先废弃过期的 SID，避免重启后反复恢复。需要 OTP 时保留挑战供界面继续。
+  Future<LoginResult?> refreshSession() async {
+    final endpoint = _source ?? _server;
+    final user = _currentUser;
+    await _clearSession();
+    if (user == null || endpoint == null) return null;
+    final histories = await _historyRepository.getHistory();
+    for (final item in histories) {
+      if (item.password.isNotEmpty &&
+          item.server == endpoint &&
+          item.username == user.username) {
+        return loginFromHistory(item,
+            displayServer: user.server, discover: item.connectHost != null);
       }
     }
-
-    // 方案2: 用存储的密码登录
-    final password = match?.password ?? _password;
-    if (password != null && password.isNotEmpty) {
-      try {
-        final result = await login(
-          server: _server!,
-          username: _username!,
-          password: password,
-          displayServer: _displayServer,
-        );
-        if (!result.requiresOtp && result.user != null) return true;
-      } catch (e) {
-        SafeLog.debug('[AuthRepo] 密码重登录失败: $e');
-      }
-    }
-
-    return false;
+    return null;
   }
 
-  Future<void> logout() async {
-    if (_sessionId != null) {
-      try {
-        await _api.logout(sid: _sessionId!);
-      } catch (e) {
-        // 忽略登出错误
-      }
+  Future<void> _clearLegacySession() async {
+    for (final key in ['session_id', 'username', 'server']) {
+      if (_prefs.containsKey(key)) await _prefs.remove(key);
     }
+  }
 
+  Future<void> _clearSession() async {
+    await _clearLegacySession();
+    await CryptoService.storage.delete(key: _sessionKey);
+    if (_prefs.containsKey('lastActivity')) await _prefs.remove('lastActivity');
     _currentUser = null;
     _sessionId = null;
     _server = null;
-    _username = null;
-    _password = null;
-    // 注意：不要清空 device_token，用户可能想保留信任设备
-    await _prefs.remove('session_id');
+    _source = null;
+    _route = null;
+  }
+
+  Future<void> logout() async {
+    final sid = _sessionId;
+    final endpoint = _server;
+    cancelOtp();
+    await _clearSession();
+    if (sid != null && endpoint != null) {
+      try {
+        await _api.logout(server: endpoint, sid: sid);
+      } catch (_) {
+        // 即使 NAS 离线，本地会话也已清除。
+      }
+    }
+    setNasRoute('', null);
   }
 }

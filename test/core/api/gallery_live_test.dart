@@ -1,8 +1,3 @@
-// 图库真机集成测试（回归用）
-//
-// 无 SID/SID 过期时自动用 .env 登录；NAS 不可达时跳过（不会假红）。
-// 注意 .env 的密码含 $xxx，Dart 侧读取需复刻 flutter_dotenv 的
-// bash 变量替换规则（未定义变量替换为空串）。
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,57 +10,26 @@ import 'package:my_synology_app/core/api/synology_photos_api.dart';
 import 'package:my_synology_app/core/gallery/models/photo_item.dart';
 import 'package:my_synology_app/core/gallery/repositories/gallery_repository.dart';
 
-/// 复刻 flutter_dotenv：去首尾引号；值中未定义的 $VAR 替换为空串
-String _applyDotenvRules(String raw) {
-  var v = raw.trim();
-  final quote = RegExp(r'''^(["'])(.*?[^\\])\1''').firstMatch(v);
-  if (quote != null) v = quote.group(2)!;
-  return v.replaceAll(RegExp(r'\$[a-zA-Z_][\w]*'), '');
-}
-
-Future<String?> _login(String server, String user, String pwd,
-    {String session = 'webui'}) async {
-  try {
-    final client = HttpClient()..badCertificateCallback = (c, h, p) => true;
-    final qs =
-        'api=SYNO.API.Auth&version=3&method=login&account=${Uri.encodeComponent(user)}&passwd=${Uri.encodeComponent(pwd)}&session=$session&format=sid';
-    final resp = await client
-        .getUrl(Uri.parse('https://$server:5001/webapi/auth.cgi?$qs'))
-        .then((r) => r.close());
-    final body = await resp.transform(utf8.decoder).join();
-    final data = jsonDecode(body) as Map<String, dynamic>;
-    if (data['success'] == true) return data['data']['sid'] as String;
-    debugPrint('自动登录失败: ${data['error']}');
-    return null;
-  } catch (e) {
-    debugPrint('登录请求异常: $e');
-    return null;
-  }
-}
+import 'live_nas.dart';
 
 void main() {
-  final env = <String, String>{};
-  for (final line in File('.env').readAsLinesSync()) {
-    if (line.contains('=') && !line.trim().startsWith('#')) {
-      final i = line.indexOf('=');
-      env[line.substring(0, i).trim()] = line.substring(i + 1).trim();
-    }
+  if (!runNasTests) {
+    test('NAS 真机回归', () {}, skip: '需要显式指定 --dart-define=RUN_NAS_TESTS=true');
+    return;
   }
-  final server = env['DSM_DOMAIN']!;
+
+  const server = nasServer;
   final api = SynologyPhotosApi(createApiDio());
 
   late String sid;
 
   setUpAll(() async {
-    // 独立 session 登录，避免与其他测试互踢
-    final pwd = _applyDotenvRules(env['DSM_PWD'] ?? '');
-    final fresh = await _login(server, env['DSM_USER'] ?? '', pwd);
-    if (fresh == null) fail('无法获取有效 SID（登录失败），跳过真机测试');
-    sid = fresh;
+    sid = await loginToTestNas(session: 'webui');
   });
 
   test('照片列表：返回全部测试照片（含中文名）', () async {
-    final data = await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
+    final data =
+        await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
     final photos = (data['photos'] as List).cast<Map<String, dynamic>>();
     debugPrint('照片数: ${photos.length}');
     expect(photos.length, greaterThanOrEqualTo(3));
@@ -80,10 +44,12 @@ void main() {
   });
 
   test('中文名照片的原图 URL 可取回（路径编码验证）', () async {
-    final data = await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
+    final data =
+        await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
     final photos = (data['photos'] as List).cast<Map<String, dynamic>>();
     final cn = photos.firstWhere((p) => p['name'].toString().contains('测试照片A'));
-    final client = HttpClient()..badCertificateCallback = (c, h, p) => true;
+    final client = HttpClient();
+    addTearDown(client.close);
     final resp = await client
         .getUrl(Uri.parse(cn['original_url'] as String))
         .then((r) => r.close());
@@ -108,7 +74,7 @@ void main() {
     final albumsData = await api.listAlbums(server: server, sid: sid);
     final albums = (albumsData['albums'] as List).cast<Map<String, dynamic>>();
     final data = await api.listAlbumPhotos(
-      server: server, sid: sid, albumId: albums.first['id'] as String);
+        server: server, sid: sid, albumId: albums.first['id'] as String);
     final photos = (data['photos'] as List).cast<Map<String, dynamic>>();
     debugPrint('相册 ${albums.first['name']} 返回 ${photos.length} 张');
     // 只断言请求成功且结构正确（过滤行为服务端不一致，见 API 注释）
@@ -119,15 +85,20 @@ void main() {
   });
 
   test('缩略图经代理与直连字节一致（二进制透传）', () async {
-    final data = await api.listPersonalPhotos(server: server, sid: sid, limit: 10);
+    final data =
+        await api.listPersonalPhotos(server: server, sid: sid, limit: 10);
     final photos = (data['photos'] as List).cast<Map<String, dynamic>>();
     final url = photos.first['thumbnail_url'] as String;
-    final client = HttpClient()..badCertificateCallback = (c, h, p) => true;
+    final client = HttpClient();
+    addTearDown(client.close);
     final direct = await client.getUrl(Uri.parse(url)).then((r) => r.close());
-    final directBytes = await direct.fold<List<int>>([], (a, b) => a..addAll(b));
+    final directBytes =
+        await direct.fold<List<int>>([], (a, b) => a..addAll(b));
     final viaProxy = 'http://localhost:3001/?url=${Uri.encodeComponent(url)}';
-    final proxied = await client.getUrl(Uri.parse(viaProxy)).then((r) => r.close());
-    final proxiedBytes = await proxied.fold<List<int>>([], (a, b) => a..addAll(b));
+    final proxied =
+        await client.getUrl(Uri.parse(viaProxy)).then((r) => r.close());
+    final proxiedBytes =
+        await proxied.fold<List<int>>([], (a, b) => a..addAll(b));
     debugPrint('直连 ${directBytes.length}B 代理 ${proxiedBytes.length}B');
     expect(directBytes, equals(proxiedBytes), reason: '代理必须字节级透传');
   });
@@ -141,9 +112,12 @@ void main() {
     // 1. 上传一张 1x1 PNG（base64 保证字节有效）
     final png = base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    final fileName = 'roundtrip_${DateTime.now().microsecondsSinceEpoch}.png';
     final uploaded = await repo.uploadPhoto(
-      server: server, sid: sid,
-      fileName: 'roundtrip_test.png', fileBytes: png,
+      server: server,
+      sid: sid,
+      fileName: fileName,
+      fileBytes: png,
     );
     expect(uploaded, isTrue, reason: '仓库上传应成功');
     debugPrint('上传成功，等待索引…');
@@ -152,12 +126,13 @@ void main() {
     Map<String, dynamic>? found;
     for (var i = 0; i < 10; i++) {
       await Future.delayed(const Duration(seconds: 5));
-      final data = await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
+      final data =
+          await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
       final photos = (data['photos'] as List).cast<Map<String, dynamic>>();
       found = photos.cast<Map<String, dynamic>?>().firstWhere(
-        (p) => p!['name'] == 'roundtrip_test.png',
-        orElse: () => null,
-      );
+            (p) => p!['name'] == fileName,
+            orElse: () => null,
+          );
       if (found != null) break;
     }
     expect(found, isNotNull, reason: '上传的照片应在索引后出现在列表');
@@ -172,10 +147,14 @@ void main() {
     var gone = false;
     for (var i = 0; i < 6; i++) {
       await Future.delayed(const Duration(seconds: 3));
-      final data = await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
+      final data =
+          await api.listPersonalPhotos(server: server, sid: sid, limit: 50);
       final photos = (data['photos'] as List).cast<Map<String, dynamic>>();
       final still = photos.any((p) => p['id'].toString() == newId);
-      if (!still) { gone = true; break; }
+      if (!still) {
+        gone = true;
+        break;
+      }
     }
     expect(gone, isTrue, reason: '删除后照片应从列表消失');
   });

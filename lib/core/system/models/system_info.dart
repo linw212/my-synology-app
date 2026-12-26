@@ -1,13 +1,30 @@
+num _number(Object? raw) {
+  final value = num.tryParse(raw.toString());
+  return value != null && value.isFinite ? value : 0;
+}
+
 /// 系统信息模型
 /// 响应格式: SYNO.Core.System, method=info, version=3
 class SystemInfo {
-  final String model;        // NAS 型号，如 "DS920+"
-  final String firmwareVer;  // DSM 版本，如 "7.2-64570"
+  static int readTemperature(Iterable<dynamic> fields) {
+    for (final value in fields) {
+      final text = value
+          .toString()
+          .trim()
+          .replaceFirst(RegExp(r'\s*°?C$', caseSensitive: false), '');
+      final n = num.tryParse(text);
+      if (n != null && n.isFinite && n >= 1 && n <= 125) return n.round();
+    }
+    return 0;
+  }
+
+  final String model; // NAS 型号，如 "DS920+"
+  final String firmwareVer; // DSM 版本，如 "7.2-64570"
   final String versionString; // DSM 版本字符串，如 "DSM 7.2-64570"
-  final int ramSize;         // 内存大小 (MB)
-  final int temperature;     // 温度 (°C)
+  final int ramSize; // 内存大小 (MB)
+  final int temperature; // 温度 (°C)
   final bool temperatureWarn; // 温度是否过高
-  final int upTime;          // 运行时间 (秒)
+  final int upTime; // 运行时间 (秒)
 
   SystemInfo({
     this.model = '',
@@ -22,12 +39,19 @@ class SystemInfo {
   factory SystemInfo.fromMap(Map<String, dynamic> data) {
     return SystemInfo(
       model: data['model'] ?? '',
-      firmwareVer: data['version'] ?? '',
-      versionString: data['version_string'] ?? '',
-      ramSize: data['ram_size'] ?? 0,
-      temperature: data['temperature'] ?? 0,
-      temperatureWarn: data['temperature_warn'] ?? false,
-      upTime: data['up_time'] ?? 0,
+      firmwareVer: (data['version'] ?? data['firmware_ver'] ?? '').toString(),
+      versionString:
+          (data['version_string'] ?? data['versionString'] ?? '').toString(),
+      ramSize: _number(data['ram_size']).toInt(),
+      temperature: readTemperature([
+        data['temperature'],
+        data['sys_temp'],
+        data['system_temperature'],
+        data['temp']
+      ]),
+      temperatureWarn:
+          const {true, 1, 'true', '1'}.contains(data['temperature_warn']),
+      upTime: _number(data['up_time']).toInt(),
     );
   }
 
@@ -37,7 +61,11 @@ class SystemInfo {
   }
 
   String get dsmVersionText {
-    return versionString.isNotEmpty ? versionString : 'DSM $firmwareVer';
+    return versionString.isNotEmpty
+        ? versionString
+        : firmwareVer.isEmpty
+            ? ''
+            : 'DSM $firmwareVer';
   }
 
   String get upTimeText {
@@ -56,6 +84,7 @@ class SystemUtilization {
   final CpuUsage cpu;
   final MemoryUsage memory;
   final NetworkUsage network;
+  final List<NetworkUsage> adapters;
   final List<DiskInfo> disks;
   final int ramSizeMB; // 从 SystemInfo 传入，用于计算内存百分比
 
@@ -63,51 +92,97 @@ class SystemUtilization {
     required this.cpu,
     required this.memory,
     required this.network,
+    this.adapters = const [],
     required this.disks,
     this.ramSizeMB = 0,
   });
 
-  factory SystemUtilization.fromMap(Map<String, dynamic> data, {int ramSizeMB = 0}) {
+  factory SystemUtilization.fromMap(Map<String, dynamic> data,
+      {int ramSizeMB = 0}) {
     // CPU: user_load, system_load, other_load (都是百分比)
     final cpuData = data['cpu'] as Map<String, dynamic>? ?? {};
-    final userLoad = (cpuData['user_load'] ?? 0).toDouble();
-    final systemLoad = (cpuData['system_load'] ?? 0).toDouble();
-    final otherLoad = (cpuData['other_load'] ?? 0).toDouble();
+    final userLoad =
+        _number(cpuData['user_load'] ?? cpuData['user']).toDouble();
+    final systemLoad =
+        _number(cpuData['system_load'] ?? cpuData['system']).toDouble();
+    final otherLoad =
+        _number(cpuData['other_load'] ?? cpuData['iowait']).toDouble();
+    final explicitTotal = num.tryParse(cpuData['total'].toString());
+    final coreRows = cpuData['core_load'] ?? cpuData['cores'];
+    final coreLoads = <int, double>{};
+    if (coreRows is List) {
+      for (final (i, sample) in coreRows.indexed) {
+        final raw =
+            sample is Map ? (sample['total'] ?? sample['load']) : sample;
+        final value = double.tryParse(raw.toString());
+        if (value != null && value.isFinite && value >= 0 && value <= 100) {
+          coreLoads[i] = value;
+        }
+      }
+    }
     final cpu = CpuUsage(
-      total: userLoad + systemLoad + otherLoad,
+      total: ((explicitTotal != null && explicitTotal.isFinite
+              ? explicitTotal
+              : userLoad + systemLoad + otherLoad))
+          .clamp(0, 100)
+          .toDouble(),
       user: userLoad,
       system: systemLoad,
       iowait: otherLoad,
+      coreLoads: coreLoads,
     );
-
-    // 内存: real_usage 是百分比，total_real 是 KB
     final memData = data['memory'] as Map<String, dynamic>? ?? {};
-    final realUsagePercent = (memData['real_usage'] ?? 0).toDouble(); // 百分比
-    final totalRealKB = memData['total_real'] ?? 0; // KB
-    final totalRealMB = (totalRealKB / 1024).round(); // 转换为 MB
-    final usedRealMB = (totalRealMB * realUsagePercent / 100).round(); // 计算已用 MB
+    int? kb(Object? data) {
+      final v = num.tryParse(data.toString());
+      return v != null && v.isFinite && v >= 0 ? v.toInt() : null;
+    }
+
+    final totalKB = kb(memData['total_real']) ?? 0;
+    final totalMB = totalKB > 0 ? (totalKB / 1024).round() : ramSizeMB;
+    final availKB = kb(memData['avail_real']);
+    final percent = num.tryParse(memData['real_usage'].toString());
+    final usedMB = percent != null && percent.isFinite
+        ? (totalMB * percent.clamp(0, 100) / 100).round()
+        : availKB == null
+            ? 0
+            : (totalMB - (availKB / 1024).round()).clamp(0, totalMB);
     final memory = MemoryUsage(
-      totalReal: totalRealMB,
-      usedReal: usedRealMB,
+      totalReal: totalMB,
+      usedReal: usedMB,
+      availableKB: availKB,
+      cachedKB: kb(memData['cached']),
+      bufferKB: kb(memData['buffer']),
+      totalSwapKB: kb(memData['total_swap']) ?? 0,
+      availableSwapKB: kb(memData['avail_swap']),
     );
 
     // 网络
     final networkList = data['network'] as List<dynamic>? ?? [];
-    final network = networkList.isNotEmpty
-        ? NetworkUsage.fromMap(networkList[0] as Map<String, dynamic>)
-        : NetworkUsage();
+    final adapters = networkList
+        .whereType<Map<String, dynamic>>()
+        .map(NetworkUsage.fromMap)
+        .toList();
+    final network = adapters.where((a) => a.device == 'total').firstOrNull ??
+        NetworkUsage(
+            rx: adapters.fold(0, (sum, a) => sum + a.rx),
+            tx: adapters.fold(0, (sum, a) => sum + a.tx),
+            device: adapters.map((a) => a.device).join(', '));
 
     // 磁盘: disk.disk 数组
-    final diskWrapper = data['disk'] as Map<String, dynamic>? ?? {};
-    final diskList = diskWrapper['disk'] as List<dynamic>? ?? [];
-    final disks = diskList
-        .map((d) => DiskInfo.fromMap(d as Map<String, dynamic>))
-        .toList();
+    final disk = data['disk'];
+    final raw = disk is Map ? disk['disk'] : disk;
+    final diskList = raw is List
+        ? raw.whereType<Map<String, dynamic>>()
+        : const <Map<String, dynamic>>[];
+    final disks = diskList.map((d) => DiskInfo.fromMap(d)).toList();
 
     return SystemUtilization(
       cpu: cpu,
       memory: memory,
       network: network,
+      adapters: adapters
+          .where((a) => a.device.isNotEmpty && a.device != 'total')
+          .toList(),
       disks: disks,
       ramSizeMB: ramSizeMB,
     );
@@ -116,12 +191,14 @@ class SystemUtilization {
 
 /// CPU 使用率
 class CpuUsage {
-  final double total;   // 总使用率 %
-  final double user;    // 用户态 %
-  final double system;  // 内核态 %
-  final double iowait;  // IO 等待 %
+  final double total; // 总使用率 %
+  final double user; // 用户态 %
+  final double system; // 内核态 %
+  final double iowait; // IO 等待 %
 
+  final Map<int, double> coreLoads;
   CpuUsage({
+    this.coreLoads = const {},
     this.total = 0,
     this.user = 0,
     this.system = 0,
@@ -131,10 +208,20 @@ class CpuUsage {
 
 /// 内存使用情况
 class MemoryUsage {
-  final int totalReal;  // 总物理内存 (MB)
-  final int usedReal;   // 已用物理内存 (MB)
+  final int totalReal; // 总物理内存 (MB)
+  final int usedReal; // 已用物理内存 (MB)
 
+  final int? availableKB, cachedKB, bufferKB;
+  final int totalSwapKB;
+  final int? availableSwapKB;
+  int get usedSwapKB =>
+      (totalSwapKB - (availableSwapKB ?? totalSwapKB)).clamp(0, totalSwapKB);
   MemoryUsage({
+    this.availableKB,
+    this.cachedKB,
+    this.bufferKB,
+    this.totalSwapKB = 0,
+    this.availableSwapKB,
     this.totalReal = 0,
     this.usedReal = 0,
   });
@@ -160,17 +247,17 @@ class MemoryUsage {
 
 /// 网络使用情况
 class NetworkUsage {
-  final int rx;  // 下载速度 (bytes/s)
-  final int tx;  // 上传速度 (bytes/s)
+  final int rx; // 下载速度 (bytes/s)
+  final int tx; // 上传速度 (bytes/s)
   final String device;
 
   NetworkUsage({this.rx = 0, this.tx = 0, this.device = 'eth0'});
 
   factory NetworkUsage.fromMap(Map<String, dynamic> data) {
     return NetworkUsage(
-      rx: data['rx'] ?? 0,
-      tx: data['tx'] ?? 0,
-      device: data['device'] ?? 'eth0',
+      rx: _number(data['rx']).toInt(),
+      tx: _number(data['tx']).toInt(),
+      device: (data['device'] ?? data['interface'] ?? '').toString(),
     );
   }
 
@@ -196,10 +283,10 @@ class NetworkUsage {
 class DiskInfo {
   final String device;
   final String displayName;
-  final String type;       // internal, external
-  final int utilization;   // 使用率 %
-  final int readAccess;    // 读取次数
-  final int writeAccess;   // 写入次数
+  final String type; // internal, external
+  final int utilization; // 使用率 %
+  final int readAccess; // 读取次数
+  final int writeAccess; // 写入次数
 
   DiskInfo({
     this.device = '',
@@ -215,9 +302,9 @@ class DiskInfo {
       device: data['device'] ?? '',
       displayName: data['display_name'] ?? '',
       type: data['type'] ?? 'internal',
-      utilization: data['utilization'] ?? 0,
-      readAccess: data['read_access'] ?? 0,
-      writeAccess: data['write_access'] ?? 0,
+      utilization: _number(data['utilization']).toInt(),
+      readAccess: _number(data['read_access']).toInt(),
+      writeAccess: _number(data['write_access']).toInt(),
     );
   }
 }
@@ -225,12 +312,12 @@ class DiskInfo {
 /// 存储空间模型
 /// API: SYNO.Storage.Cgi.Storage, method=load_info, version=1
 class StorageVolume {
-  final String id;          // 卷 ID
-  final String name;        // 卷名（如 volume1）
-  final int totalSize;      // 总容量（字节）
-  final int usedSize;       // 已用容量（字节）
-  final String deviceType;  // RAID 类型（如 RAID1）
-  final String fsType;      // 文件系统类型（btrfs/ext4）
+  final String id; // 卷 ID
+  final String name; // 卷名（如 volume1）
+  final int totalSize; // 总容量（字节）
+  final int usedSize; // 已用容量（字节）
+  final String deviceType; // RAID 类型（如 RAID1）
+  final String fsType; // 文件系统类型（btrfs/ext4）
 
   StorageVolume({
     this.id = '',
@@ -281,7 +368,10 @@ class StorageVolume {
       name: volPath ?? name ?? id,
       totalSize: total,
       usedSize: used,
-      deviceType: data['raidType']?.toString() ?? data['raid_type']?.toString() ?? data['device_type']?.toString() ?? '',
+      deviceType: data['raidType']?.toString() ??
+          data['raid_type']?.toString() ??
+          data['device_type']?.toString() ??
+          '',
       fsType: data['fs_type']?.toString() ?? '',
     );
   }
@@ -341,22 +431,35 @@ class HardDiskInfo {
   });
 
   factory HardDiskInfo.fromMap(Map<String, dynamic> data) {
-    final temp = data['temp'] ?? data['temperature'] ?? 0;
-    final sizeTotal = _parseSize(data['size_total'] ?? data['sizeTotal'] ?? 0);
+    final temp =
+        SystemInfo.readTemperature([data['temp'], data['temperature']]);
+    final sizeTotal = _parseSize(
+        data['size_total'] ?? data['sizeTotal'] ?? data['size'] ?? 0);
     final sizeUsed = _parseSize(data['size_used'] ?? data['sizeUsed'] ?? 0);
     final status = data['status']?.toString() ?? '';
-    final isHealthy = status == 'normal' || status.isEmpty;
+    final isHealthy = !const {
+          'warning',
+          'critical',
+          'crashed',
+          'failing',
+          'failed',
+          'degraded',
+          'error',
+          'abnormal'
+        }.contains(status.toLowerCase()) &&
+        _number(data['bad_sector']) == 0;
 
     return HardDiskInfo(
       id: data['id']?.toString() ?? data['disk']?.toString() ?? '',
-      model: data['model']?.toString() ?? data['display_name']?.toString() ?? '',
-      temperature: temp is int ? temp : int.tryParse(temp.toString()) ?? 0,
+      model:
+          data['model']?.toString() ?? data['display_name']?.toString() ?? '',
+      temperature: temp,
       sizeTotal: sizeTotal,
       sizeUsed: sizeUsed,
       status: status,
       diskType: data['diskType']?.toString() ?? data['type']?.toString() ?? '',
       firmware: data['firmware']?.toString() ?? '',
-      badSector: data['bad_sector'] ?? 0,
+      badSector: _number(data['bad_sector']).toInt(),
       isHealthy: isHealthy,
     );
   }
@@ -369,6 +472,8 @@ class HardDiskInfo {
   }
 
   double get usedPercent => sizeTotal > 0 ? (sizeUsed / sizeTotal) * 100 : 0;
+
+  String get capacityText => StorageVolume._formatSize(sizeTotal);
 
   String get temperatureText => '$temperature°C';
 
@@ -399,7 +504,9 @@ class NetworkInterface {
   factory NetworkInterface.fromMap(Map<String, dynamic> data) {
     return NetworkInterface(
       name: data['name']?.toString() ?? '',
-      ip: data['ip']?['ipv4']?['address']?.toString() ?? data['ip']?.toString() ?? '',
+      ip: data['ip']?['ipv4']?['address']?.toString() ??
+          data['ip']?.toString() ??
+          '',
       mac: data['mac']?.toString() ?? '',
       speed: data['speed'] ?? 0,
       isUp: data['is_up'] == true || data['up'] == true,

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../models/photo_item.dart';
 import '../../utils/session_error_helper.dart';
@@ -70,10 +69,12 @@ class GalleryPhotosLoaded extends GalleryState {
 
 /// 相册列表
 class GalleryAlbumsLoaded extends GalleryState {
+  final bool hasMore;
   final List<Album> albums;
   final int total;
 
   GalleryAlbumsLoaded({
+    this.hasMore = false,
     required this.albums,
     required this.total,
   });
@@ -81,12 +82,14 @@ class GalleryAlbumsLoaded extends GalleryState {
 
 /// 相册内照片
 class GalleryAlbumPhotosLoaded extends GalleryState {
+  final bool hasMore;
   final String albumId;
   final String albumName;
   final List<PhotoItem> photos;
   final int total;
 
   GalleryAlbumPhotosLoaded({
+    this.hasMore = false,
     required this.albumId,
     required this.albumName,
     required this.photos,
@@ -96,11 +99,13 @@ class GalleryAlbumPhotosLoaded extends GalleryState {
 
 /// 搜索结果
 class GallerySearchLoaded extends GalleryState {
+  final bool hasMore;
   final List<PhotoItem> photos;
   final int total;
   final String keyword;
 
   GallerySearchLoaded({
+    this.hasMore = false,
     required this.photos,
     required this.total,
     required this.keyword,
@@ -131,40 +136,120 @@ class GalleryBloc extends Bloc<GalleryEvent, GalleryState> {
 
   // 当前状态
   String _viewMode = 'day';
-  int _currentOffset = 0;
-  static const int _pageSize = 100;
-  String? _currentAlbumId;
-  List<PhotoItem> _allPhotos = [];
-  List<PhotoDateGroup> _allDateGroups = [];
+  GalleryEvent _query = GalleryLoadPhotos();
+  int _revision = 0;
+  bool _paging = false;
+  List<PhotoItem> _photos = [];
+  List<Album> _albums = [];
 
-  GalleryBloc({
-    required GalleryRepository repository,
-    required String server,
-    required String sid,
-  })  : _repository = repository,
+  GalleryBloc(
+      {required GalleryRepository repository,
+      required String server,
+      required String sid})
+      : _repository = repository,
         _server = server,
         _sid = sid,
         super(GalleryInitial()) {
-    on<GalleryLoadPhotos>(_onLoadPhotos);
-    on<GalleryLoadAlbums>(_onLoadAlbums);
-    on<GalleryOpenAlbum>(_onOpenAlbum);
-    on<GalleryBackToAlbums>(_onBackToAlbums);
-    on<GalleryLoadMore>(_onLoadMore);
-    on<GalleryChangeViewMode>(_onChangeViewMode);
-    on<GallerySearch>(_onSearch);
-    on<GalleryClearSearch>(_onClearSearch);
-    on<GalleryRefresh>(_onRefresh);
-
-    // 启动后加载照片
-    add(GalleryLoadPhotos());
+    on<GalleryEvent>(_handle);
+    add(_query);
   }
-
   GalleryRepository get repository => _repository;
   String get server => _server;
   String get sid => _sid;
 
-  /// 从异常信息中解析 error code
-  bool _isSessionExpired(Object e) => SynologyErrorHelper.isSessionExpired(e);
+  Future<void> _handle(GalleryEvent event, Emitter<GalleryState> emit) async {
+    if (event is GalleryChangeViewMode) {
+      _viewMode = event.viewMode;
+      final current = state;
+      if (current is GalleryPhotosLoaded) {
+        emit(GalleryPhotosLoaded(
+            dateGroups: current.dateGroups,
+            total: current.total,
+            hasMore: current.hasMore,
+            viewMode: _viewMode));
+      }
+      return;
+    }
+    final more = event is GalleryLoadMore;
+    if (more) {
+      if (_paging) return;
+      final current = state;
+      if (!(current is GalleryPhotosLoaded && current.hasMore ||
+          current is GalleryAlbumPhotosLoaded && current.hasMore ||
+          current is GallerySearchLoaded && current.hasMore ||
+          current is GalleryAlbumsLoaded && current.hasMore)) {
+        return;
+      }
+      _paging = true;
+    } else {
+      if (event is GalleryBackToAlbums) event = GalleryLoadAlbums();
+      if (event is GalleryClearSearch) event = GalleryLoadPhotos();
+      if (event is! GalleryRefresh) _query = event;
+      ++_revision;
+      _paging = false;
+      _photos = [];
+      _albums = [];
+      emit(GalleryLoading());
+    }
+    final revision = _revision;
+    final query = _query;
+    try {
+      if (query is GalleryLoadAlbums) {
+        final result = await _repository.listAlbums(
+            server: _server, sid: _sid, offset: _albums.length);
+        if (revision != _revision) return;
+        _albums = [..._albums, ...result.items];
+        emit(GalleryAlbumsLoaded(
+            albums: _albums, total: result.total, hasMore: result.hasMore));
+        return;
+      }
+      final offset = _photos.length;
+      final result = await (query is GalleryOpenAlbum
+          ? _repository.listAlbumPhotos(
+              server: _server,
+              sid: _sid,
+              albumId: query.albumId,
+              offset: offset)
+          : query is GallerySearch
+              ? _repository.searchPhotos(
+                  server: _server,
+                  sid: _sid,
+                  keyword: query.keyword,
+                  offset: offset)
+              : _repository.listPersonalPhotos(
+                  server: _server, sid: _sid, offset: offset));
+      if (revision != _revision) return;
+      _photos = [..._photos, ...result.items];
+      if (query is GalleryOpenAlbum) {
+        emit(GalleryAlbumPhotosLoaded(
+            albumId: query.albumId,
+            albumName: query.albumName,
+            photos: _photos,
+            total: result.total,
+            hasMore: result.hasMore));
+      } else if (query is GallerySearch) {
+        emit(GallerySearchLoaded(
+            photos: _photos,
+            total: result.total,
+            keyword: query.keyword,
+            hasMore: result.hasMore));
+      } else {
+        emit(GalleryPhotosLoaded(
+            dateGroups: _groupByDate(_photos),
+            total: result.total,
+            hasMore: result.hasMore,
+            viewMode: _viewMode));
+      }
+    } catch (e) {
+      if (revision == _revision) {
+        emit(SynologyErrorHelper.isSessionExpired(e)
+            ? GallerySessionExpired()
+            : GalleryError('加载失败。${SynologyErrorHelper.message(e)}'));
+      }
+    } finally {
+      if (revision == _revision) _paging = false;
+    }
+  }
 
   /// 将照片按日期分组
   List<PhotoDateGroup> _groupByDate(List<PhotoItem> photos) {
@@ -184,179 +269,5 @@ class GalleryBloc extends Bloc<GalleryEvent, GalleryState> {
     // 按日期降序排列
     groups.sort((a, b) => b.date.compareTo(a.date));
     return groups;
-  }
-
-  Future<void> _onLoadPhotos(
-      GalleryLoadPhotos event, Emitter<GalleryState> emit) async {
-    emit(GalleryLoading());
-    try {
-      _currentOffset = 0;
-      _allPhotos = [];
-      _allDateGroups = [];
-      _currentAlbumId = null;
-
-      final result = await _repository.listPersonalPhotos(
-        server: _server,
-        sid: _sid,
-        offset: _currentOffset,
-        limit: _pageSize,
-      );
-
-      _allPhotos = result.items;
-      _allDateGroups = _groupByDate(_allPhotos);
-
-      emit(GalleryPhotosLoaded(
-        dateGroups: _allDateGroups,
-        total: result.total,
-        hasMore: result.hasMore,
-        viewMode: _viewMode,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(GallerySessionExpired());
-        return;
-      }
-      emit(GalleryError('加载照片失败: $e'));
-    }
-  }
-
-  Future<void> _onLoadAlbums(
-      GalleryLoadAlbums event, Emitter<GalleryState> emit) async {
-    emit(GalleryLoading());
-    try {
-      final result = await _repository.listAlbums(
-        server: _server,
-        sid: _sid,
-      );
-
-      emit(GalleryAlbumsLoaded(
-        albums: result.items,
-        total: result.total,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(GallerySessionExpired());
-        return;
-      }
-      emit(GalleryError('加载相册失败: $e'));
-    }
-  }
-
-  Future<void> _onOpenAlbum(
-      GalleryOpenAlbum event, Emitter<GalleryState> emit) async {
-    emit(GalleryLoading());
-    try {
-      _currentAlbumId = event.albumId;
-
-      final result = await _repository.listAlbumPhotos(
-        server: _server,
-        sid: _sid,
-        albumId: event.albumId,
-      );
-
-      emit(GalleryAlbumPhotosLoaded(
-        albumId: event.albumId,
-        albumName: event.albumName,
-        photos: result.items,
-        total: result.total,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(GallerySessionExpired());
-        return;
-      }
-      emit(GalleryError('加载相册照片失败: $e'));
-    }
-  }
-
-  void _onBackToAlbums(
-      GalleryBackToAlbums event, Emitter<GalleryState> emit) {
-    _currentAlbumId = null;
-    add(GalleryLoadAlbums());
-  }
-
-  Future<void> _onLoadMore(
-      GalleryLoadMore event, Emitter<GalleryState> emit) async {
-    final currentState = state;
-    if (currentState is! GalleryPhotosLoaded || !currentState.hasMore) return;
-
-    try {
-      _currentOffset += _pageSize;
-      final result = await _repository.listPersonalPhotos(
-        server: _server,
-        sid: _sid,
-        offset: _currentOffset,
-        limit: _pageSize,
-      );
-
-      _allPhotos.addAll(result.items);
-      _allDateGroups = _groupByDate(_allPhotos);
-
-      emit(GalleryPhotosLoaded(
-        dateGroups: _allDateGroups,
-        total: result.total,
-        hasMore: result.hasMore,
-        viewMode: _viewMode,
-      ));
-    } catch (e) {
-      _currentOffset -= _pageSize;
-    }
-  }
-
-  void _onChangeViewMode(
-      GalleryChangeViewMode event, Emitter<GalleryState> emit) {
-    _viewMode = event.viewMode;
-    final currentState = state;
-    if (currentState is GalleryPhotosLoaded) {
-      emit(GalleryPhotosLoaded(
-        dateGroups: currentState.dateGroups,
-        total: currentState.total,
-        hasMore: currentState.hasMore,
-        viewMode: _viewMode,
-      ));
-    }
-  }
-
-  Future<void> _onSearch(
-      GallerySearch event, Emitter<GalleryState> emit) async {
-    if (event.keyword.trim().isEmpty) return;
-
-    emit(GalleryLoading());
-    try {
-      final result = await _repository.searchPhotos(
-        server: _server,
-        sid: _sid,
-        keyword: event.keyword,
-      );
-
-      emit(GallerySearchLoaded(
-        photos: result.items,
-        total: result.total,
-        keyword: event.keyword,
-      ));
-    } catch (e) {
-      if (_isSessionExpired(e)) {
-        emit(GallerySessionExpired());
-        return;
-      }
-      emit(GalleryError('搜索失败: $e'));
-    }
-  }
-
-  void _onClearSearch(
-      GalleryClearSearch event, Emitter<GalleryState> emit) {
-    add(GalleryLoadPhotos());
-  }
-
-  Future<void> _onRefresh(
-      GalleryRefresh event, Emitter<GalleryState> emit) async {
-    if (_currentAlbumId != null) {
-      add(GalleryOpenAlbum(
-        albumId: _currentAlbumId!,
-        albumName: '',
-      ));
-    } else {
-      add(GalleryLoadPhotos());
-    }
   }
 }
