@@ -14,6 +14,7 @@ lib/
 │   ├── api/                # API clients (synology_api.dart, json_transformer.dart)
 │   ├── auth/               # Authentication (bloc, repositories, models)
 │   ├── file/               # File management (bloc, repositories, models)
+│   ├── music/              # Audio Station discovery, library and foreground playback
 │   ├── system/             # System monitoring (bloc, repositories, models)
 │   ├── theme/              # Theme management (bloc)
 │   ├── crypto/             # Password encryption service
@@ -26,6 +27,7 @@ lib/
 │   ├── files/              # File manager
 │   ├── gallery/            # Photo gallery
 │   ├── downloads/          # Download manager
+│   ├── music/              # Music library, queue and mini player
 │   ├── performance/        # System monitor
 │   └── settings/           # Settings/Profile
 ├── shared/                 # Reusable widgets (syno_card, syno_loading, etc.)
@@ -92,7 +94,7 @@ Web platform requires `proxy.js` running to bypass CORS:
 
 - [Documentation index](docs/README.md) and [changes by app version](CHANGELOG.md)
 
-- **功能清单**: `docs/设计文档/功能清单与开发进度.md` (102 tracked features)
+- **功能清单**: `docs/设计文档/功能清单与开发进度.md` (107 tracked features)
 - **认证系统**: `docs/设计文档/模块设计/认证系统设计文档.md`
 - **文件管理**: `docs/设计文档/模块设计/文件管理详细设计文档.md`
 - **API 文档**: `docs/API文档/` (Synology File Station, Download Station, Video Station)

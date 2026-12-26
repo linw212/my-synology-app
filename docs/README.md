@@ -9,6 +9,10 @@
 | 修改界面和交互 | [设计文档总览](设计文档/设计文档总览.md) |
 | 查找模块方案和技术背景 | [设计文档索引](设计文档/设计文档索引.md) |
 
+## Audio Station 音乐播放器
+
+[调研](设计文档/模块设计/AudioStation/01-调研.md) · [设计](设计文档/模块设计/AudioStation/02-设计.md) · [实施方案](设计文档/模块设计/AudioStation/03-实施方案.md) · [研发与验证](设计文档/模块设计/AudioStation/04-研发与验证.md)
+
 ## 技术资料
 
 - 认证相关资料包括 [DSM 登录](开发文档/开发指南/DSM_Login_Web_API_Guide_enu.md)和 [SSO](开发文档/开发指南/Synology_SSO_API_Guide.md)。
