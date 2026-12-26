@@ -4,20 +4,22 @@
 
 Flutter cross-platform app for Synology NAS management. Integrates multiple Synology official APIs (File Station, Download Station, System Info, Photos) into a single unified experience.
 
-**Design style**: "飞牛风格" (clean, minimal, lots of whitespace, clear information hierarchy)
+**Design style**: Apple-inspired Liquid Glass. Use the shared Flutter glass widgets and support light and dark themes.
 
 ## Architecture
 
 ```
 lib/
 ├── core/                    # Core business logic
-│   ├── api/                # API clients (synology_api.dart, dio_client.dart)
+│   ├── api/                # API clients (synology_api.dart, json_transformer.dart)
 │   ├── auth/               # Authentication (bloc, repositories, models)
 │   ├── file/               # File management (bloc, repositories, models)
 │   ├── system/             # System monitoring (bloc, repositories, models)
 │   ├── theme/              # Theme management (bloc)
 │   ├── crypto/             # Password encryption service
-│   └── di/                 # Dependency injection
+│   ├── gallery/            # Photos and media playback
+│   ├── downloads/          # Download Station
+│   └── settings/           # Preferences and notifications
 ├── features/               # UI pages
 │   ├── auth/               # Login, login history
 │   ├── dashboard/          # Home dashboard
@@ -50,21 +52,20 @@ flutter test
 
 ## Environment Setup
 
-1. Copy `.env.example` to `.env`
+1. For optional debug autofill, copy `.env.example` to `.env`
 2. Fill in your NAS credentials:
    ```
    DSM_DOMAIN=your-nas.synology.me
    DSM_USER=your-username
    DSM_PWD=your-password
    ```
-3. `.env` is loaded via `flutter_dotenv` at app startup
+3. Run `flutter run -d chrome --dart-define-from-file=.env` for local debugging only. Keep credentials out of release builds.
 
 ## Key Dependencies
 
 - **flutter_bloc**: State management (8.x)
-- **go_router**: Routing (12.x)
+- **Navigation**: AppRouter, Navigator and IndexedStack
 - **dio**: HTTP client (5.x)
-- **flutter_dotenv**: Environment variables
 - **flutter_secure_storage**: Secure credential storage
 - **shared_preferences**: Local storage
 
@@ -89,20 +90,20 @@ Web platform requires `proxy.js` running to bypass CORS:
 
 ## Design Documentation
 
-- **功能清单**: `docs/设计文档/功能清单与开发进度.md` (102 features, 19% complete)
+- [Documentation index](docs/README.md) and [changes by app version](CHANGELOG.md)
+
+- **功能清单**: `docs/设计文档/功能清单与开发进度.md` (102 tracked features)
 - **认证系统**: `docs/设计文档/模块设计/认证系统设计文档.md`
 - **文件管理**: `docs/设计文档/模块设计/文件管理详细设计文档.md`
 - **API 文档**: `docs/API文档/` (Synology File Station, Download Station, Video Station)
 
 ## Gotchas
 
-- SID (session ID) expires - app implements auto-refresh via `AuthRefreshSession` event
-- Passwords stored with base64 obfuscation + `ENC:` prefix + flutter_secure_storage
+- Startup and resume validate existing sessions without sending a password. During use, AuthRefreshSession can retry with a matching remembered login.
+- Remembered credentials and sessions use flutter_secure_storage. The `ENC:` prefix is for legacy migration only.
 - Web platform: all API calls must go through proxy.js
 - `pubspec.lock` is gitignored (standard Flutter practice)
 
 ## Current Status
 
-- **Implemented**: Auth system (53%), Dashboard (88%), Settings (40%)
-- **In progress**: File management backend APIs
-- **Pending**: Gallery, Download manager, System monitor (UI)
+See `docs/设计文档/功能清单与开发进度.md` for the per-feature implementation status, platform restrictions, and real-NAS validation boundaries.
