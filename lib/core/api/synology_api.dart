@@ -1,3 +1,4 @@
+import '../music/audio_station.dart';
 import '../utils/session_error_helper.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -45,6 +46,8 @@ class SynologyApi extends _SynologyApiBase
         _SynologyFileApiMixin,
         _SynologyDownloadApiMixin {
   SynologyApi(super.dio);
+  AudioStation audioStation(String server, String sid) =>
+      AudioStation(_dio, _normalizeServer(server), sid);
   void setTimeout(int seconds) {
     final timeout = Duration(seconds: seconds);
     _dio.options

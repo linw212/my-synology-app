@@ -1,3 +1,4 @@
+import '../../music/pages/music_page.dart';
 import '../../../shared/widgets/nas_problem.dart';
 import 'package:flutter/cupertino.dart'
     show CupertinoIcons, CupertinoActivityIndicator;
@@ -174,6 +175,12 @@ class DashboardPage extends StatelessWidget {
                                                 const Color(0xfff4557a)
                                               ),
                                               (
+                                                5,
+                                                CupertinoIcons.music_note_2,
+                                                context.tr('音乐'),
+                                                const Color(0xff8554df)
+                                              ),
+                                              (
                                                 3,
                                                 CupertinoIcons
                                                     .arrow_down_circle_fill,
@@ -189,22 +196,33 @@ class DashboardPage extends StatelessWidget {
                                             ])
                                               Expanded(
                                                   child: InkWell(
-                                                      onTap: () => onNavigate
-                                                          ?.call(index),
+                                                      onTap: () => index == 5
+                                                          ? openMusic(context)
+                                                          : onNavigate
+                                                              ?.call(index),
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               16),
                                                       child: Column(children: [
                                                         GlassGlyph(icon, color,
-                                                            size: 46),
+                                                            size: MediaQuery.sizeOf(
+                                                                            context)
+                                                                        .width <
+                                                                    365
+                                                                ? 37
+                                                                : 42),
                                                         const SizedBox(
                                                             height: 9),
-                                                        Text(label,
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style: theme
-                                                                .textTheme
-                                                                .labelMedium)
+                                                        FittedBox(
+                                                            fit: BoxFit
+                                                                .scaleDown,
+                                                            child: Text(label,
+                                                                textAlign:
+                                                                    TextAlign
+                                                                        .center,
+                                                                style: theme
+                                                                    .textTheme
+                                                                    .labelMedium))
                                                       ])))
                                           ])),
                                   ...[

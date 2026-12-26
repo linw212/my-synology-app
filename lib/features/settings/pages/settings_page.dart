@@ -69,7 +69,7 @@ class SettingsPage extends StatelessWidget {
               _MenuItemData(
                 CupertinoIcons.info_circle_fill,
                 context.tr('关于'),
-                description: context.tr('版本 1.1.3'),
+                description: context.tr('版本 1.2.0'),
                 onTap: _openAboutPage,
               ),
             ],

@@ -76,15 +76,18 @@ class StreamSource {
       if (!{200, 206}.contains(result.statusCode) ||
           type.contains('json') ||
           type == 'text/html') {
-        error = '无法读取视频，请检查网络或访问权限';
+        error = '无法读取媒体，请检查网络或访问权限';
         await body.stream.listen(null).cancel();
         out.statusCode = HttpStatus.badGateway;
         return;
       }
       out.statusCode = result.statusCode!;
       out.headers.set(HttpHeaders.cacheControlHeader, 'private, no-store');
-      out.headers.set(HttpHeaders.contentTypeHeader,
-          type.startsWith('video/') ? type : 'application/octet-stream');
+      out.headers.set(
+          HttpHeaders.contentTypeHeader,
+          (type.startsWith('video/') || type.startsWith('audio/'))
+              ? type
+              : 'application/octet-stream');
       for (final header in [
         'content-length',
         'content-range',

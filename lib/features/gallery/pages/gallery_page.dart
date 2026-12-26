@@ -1,3 +1,4 @@
+import '../../../core/music/music_cubit.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import '../../../core/api/web_proxy_helper.dart';
 import '../../../core/utils/platform_download.dart';
@@ -1093,6 +1094,7 @@ class GalleryPageState extends State<GalleryPage>
     List<PhotoItem> photos,
     int initialIndex,
   ) {
+    context.read<MusicCubit?>()?.pause();
     final bloc = context.read<GalleryBloc>();
     Navigator.push(
       context,

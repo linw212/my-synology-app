@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_synology_app/core/gallery/stream_source.dart';
 
 void main() {
-  test('本机视频流隔离凭据、透传 Range 和字节，不重定向或回传 NAS 错误正文', () async {
+  test('本机音视频流隔离凭据、透传 Range 和字节，不重定向或回传 NAS 错误正文', () async {
     final nas = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => nas.close(force: true));
     final base = 'http://127.0.0.1:${nas.port}';
@@ -26,7 +26,8 @@ void main() {
       } else {
         expect(request.headers.value('Range'), 'bytes=2-4');
         out.statusCode = 206;
-        out.headers.set('Content-Type', 'video/mp4');
+        out.headers.set('Content-Type',
+            request.uri.path == '/song' ? 'audio/mpeg' : 'video/mp4');
         out.headers.set('Content-Range', 'bytes 2-4/10');
         out.headers.set('Accept-Ranges', 'bytes');
         out.headers.set('Set-Cookie', 'id=mock-id');
@@ -51,6 +52,14 @@ void main() {
     expect(result.data, [2, 3, 4]);
     expect(result.headers.value('content-range'), 'bytes 2-4/10');
     expect(result.headers.value('set-cookie'), isNull);
+    final audio = await StreamSource.open('$base/song?_sid=mock-id');
+    addTearDown(audio.close);
+    final partial = await player.getUri(audio.uri,
+        options: Options(headers: {...audio.headers, 'Range': 'bytes=2-4'}));
+    expect(partial.statusCode, 206);
+    expect(partial.headers.value('content-type'), 'audio/mpeg');
+    expect(partial.headers.value('content-range'), 'bytes 2-4/10');
+    expect(partial.data, [2, 3, 4]);
     for (final path in ['error', 'redirect']) {
       final bad = await StreamSource.open('$base/$path?_sid=mock-id');
       addTearDown(bad.close);
@@ -60,7 +69,7 @@ void main() {
       expect(failed.data, isEmpty);
       expect(bad.error, isNot(contains('mock-id')));
     }
-    expect(calls, 3);
+    expect(calls, 4);
     final endpoint = stream.uri;
     await stream.close();
     await expectLater(player.getUri(endpoint), throwsA(isA<DioException>()));

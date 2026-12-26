@@ -1,3 +1,4 @@
+import '../../../core/music/music_cubit.dart';
 import '../../../shared/widgets/nas_problem.dart';
 import '../../../shared/widgets/glass.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -180,14 +181,17 @@ class PhotoFoldersState extends State<PhotoFolders> {
                       mainAxisSpacing: 4),
                   itemCount: photos.length,
                   itemBuilder: (ctx, i) => InkWell(
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => PhotoViewerPage(
-                                      photos: photos,
-                                      initialIndex: i,
-                                      buildOriginalUrl: (p) => p.originalUrl!,
-                                    ))),
+                        onTap: () {
+                          context.read<MusicCubit?>()?.pause();
+                          Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => PhotoViewerPage(
+                                        photos: photos,
+                                        initialIndex: i,
+                                        buildOriginalUrl: (p) => p.originalUrl!,
+                                      )));
+                        },
                         child: ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: SynoThumbnail(

@@ -1,3 +1,5 @@
+import 'core/music/music_cubit.dart';
+import 'features/music/pages/music_page.dart';
 import 'shared/widgets/glass_lens.dart';
 import 'shared/widgets/glass.dart';
 import 'shared/widgets/glass_dock.dart';
@@ -117,6 +119,9 @@ class SynologyApp extends StatelessWidget {
                         key: ObjectKey(authState),
                         providers: [
                           BlocProvider(create: (_) => ActivityCubit()),
+                          BlocProvider(
+                              create: (_) =>
+                                  MusicCubit(api.audioStation(server, sid))),
                           BlocProvider<SystemBloc>(
                             create: (_) => SystemBloc(
                               repository: SystemRepository(api),
@@ -252,7 +257,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   bool _wasPaused = false;
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) _wasPaused = true;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wasPaused = true;
+      context.read<MusicCubit>().pause();
+    }
     if (state == AppLifecycleState.resumed) {
       _checkTimeout();
       if (_wasPaused && _timer.isActive) {
@@ -467,7 +476,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                           (_currentIndex == 2 && _gallerySelecting) ||
                           MediaQuery.viewInsetsOf(context).bottom > 0
                       ? null
-                      : GlassDock(index: _currentIndex, onSelect: _selectTab),
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          const MiniPlayer(),
+                          GlassDock(index: _currentIndex, onSelect: _selectTab)
+                        ]),
                 ))));
   }
 }
