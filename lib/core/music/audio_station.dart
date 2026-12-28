@@ -51,7 +51,16 @@ class AudioStation {
   final _services = <String, _Service>{};
   final _cancel = CancelToken();
 
-  void close() => _cancel.cancel();
+  final _pending = <String, Future<Uint8List?>>{};
+  final _covers = <String, Uint8List>{};
+  int _coverBytes = 0;
+
+  void close() {
+    _cancel.cancel();
+    _pending.clear();
+    _covers.clear();
+    _coverBytes = 0;
+  }
 
   Map _data(dynamic body) {
     if (body is! Map) throw const FormatException();
@@ -154,7 +163,33 @@ class AudioStation {
     return Uri.parse(_url('Stream')).replace(queryParameters: args).toString();
   }
 
-  Future<Uint8List?> cover(String id) async {
+  // One session owns the artwork cache. Coalesce album, row and player requests.
+  Future<Uint8List?> cover(String id) {
+    if (_cancel.isCancelled || !_services.containsKey('Cover')) {
+      return Future.value();
+    }
+    final cached = _covers.remove(id);
+    if (cached != null) {
+      _covers[id] = cached;
+      return Future.value(cached);
+    }
+    return _pending.putIfAbsent(
+        id,
+        () => _fetchCover(id).then((bytes) {
+              if (bytes != null && !_cancel.isCancelled) {
+                _covers[id] = bytes;
+                _coverBytes += bytes.length;
+                while (_coverBytes > 12 * 1024 * 1024 || _covers.length > 64) {
+                  _coverBytes -= _covers.remove(_covers.keys.first)!.length;
+                }
+              }
+              return bytes;
+            }).whenComplete(() {
+              _pending.remove(id);
+            }));
+  }
+
+  Future<Uint8List?> _fetchCover(String id) async {
     if (!_services.containsKey('Cover')) return null;
     try {
       final reply = await _dio.get<List<int>>(_url('Cover'),

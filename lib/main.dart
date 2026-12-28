@@ -1,3 +1,5 @@
+import 'core/cinema/cubit.dart';
+import 'core/packages/package_cubit.dart';
 import 'core/music/music_cubit.dart';
 import 'features/music/pages/music_page.dart';
 import 'shared/widgets/glass_lens.dart';
@@ -119,9 +121,31 @@ class SynologyApp extends StatelessWidget {
                         key: ObjectKey(authState),
                         providers: [
                           BlocProvider(create: (_) => ActivityCubit()),
+                          BlocProvider(create: (context) {
+                            final auth = context.read<AuthBloc>();
+                            return CinemaCubit(
+                                api,
+                                server,
+                                sid,
+                                authState.user.username,
+                                prefs,
+                                () => auth.add(const AuthRefreshSession()));
+                          }),
                           BlocProvider(
-                              create: (_) =>
-                                  MusicCubit(api.audioStation(server, sid))),
+                              create: (_) => MusicCubit(
+                                  api.audioStation(server, sid),
+                                  enableMedia: true,
+                                  prefs: prefs,
+                                  server: server,
+                                  user: authState.user.username)),
+                          BlocProvider(create: (context) {
+                            final auth = context.read<AuthBloc>();
+                            return PackageCubit(api.packages(server, sid),
+                                () => auth.add(const AuthRefreshSession()),
+                                prefs: prefs,
+                                server: server,
+                                user: authState.user.username);
+                          }),
                           BlocProvider<SystemBloc>(
                             create: (_) => SystemBloc(
                               repository: SystemRepository(api),
@@ -260,7 +284,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _wasPaused = true;
-      context.read<MusicCubit>().pause();
+      final music = context.read<MusicCubit>();
+      if (!music.backgroundActive) music.pause();
     }
     if (state == AppLifecycleState.resumed) {
       _checkTimeout();

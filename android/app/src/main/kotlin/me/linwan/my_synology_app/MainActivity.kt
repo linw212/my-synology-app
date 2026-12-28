@@ -13,12 +13,15 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private var musicChannel: MethodChannel? = null
     private val channelId = "nas_activity"
     private val permissionRequest = 3491
     private var pendingPermission: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        musicChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me.linwan.synology/music")
+        MusicService.attach(applicationContext, musicChannel!!)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me.linwan.synology/alerts")
             .setMethodCallHandler { call, result ->
                 val manager = getSystemService(NotificationManager::class.java)
@@ -66,6 +69,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        musicChannel?.let { MusicService.detach(it) }
         pendingPermission?.success(false)
         pendingPermission = null
         super.onDestroy()

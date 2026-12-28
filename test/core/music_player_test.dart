@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_synology_app/core/music/music_shelf.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_synology_app/core/music/audio_station.dart';
@@ -49,7 +51,24 @@ class _Player extends VideoPlayerController {
   }
 }
 
+class _RejectedPlayer extends _Player {
+  _RejectedPlayer() : super(null);
+  @override
+  Future<void> play() async {
+    await super.play();
+    throw StateError('rejected');
+  }
+}
+
 void main() {
+  test('平台拒绝播放时不写入最近播放', () async {
+    final cubit =
+        MusicCubit(_Station(), createPlayer: (_) => _RejectedPlayer());
+    addTearDown(cubit.close);
+    await cubit.play(const [Song('1', 'Rejected')], 0);
+    expect(cubit.state.error, isNotNull);
+    expect(cubit.shelf.recent, isEmpty);
+  });
   const songs = [Song('a', 'One'), Song('b', 'Two')];
   final players = <_Player>[];
   late MusicCubit music;
@@ -74,6 +93,63 @@ void main() {
     final player = players.last;
     player.value = player.value.copyWith(isPlaying: false, isCompleted: true);
   }
+
+  test('重复队列项移动和删除不重启当前解码器，删空停止', () async {
+    await music.play(songs, 0);
+    music.enqueue(songs.first, next: true);
+    music.enqueue(songs.last);
+    expect(music.state.queue.map((s) => s.id), ['a', 'a', 'b', 'b']);
+    music.reorder(0, 3);
+    expect(music.state.index, 2);
+    music.reorder(3, 0);
+    expect(music.state.index, 3);
+    music.removeAt(1);
+    expect(music.state.index, 2);
+    expect(players.length, 1);
+    expect(music.state.playing, isTrue);
+    final next = playing(0);
+    music.removeAt(2);
+    await next;
+    expect(music.state.song?.id, 'b');
+    music.removeAt(1);
+    music.removeAt(0);
+    expect(music.state.song, isNull);
+  });
+
+  test('历史仅在播放成功后写入，定时暂停并清除期限', () async {
+    gate = Completer<void>();
+    final pending = music.play(songs, 0);
+    expect(music.shelf.recent, isEmpty);
+    gate!.complete();
+    await pending;
+    expect(music.shelf.recent.single.id, 'a');
+    music.sleep(const Duration(milliseconds: 10));
+    expect(music.deadline, isNotNull);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(music.state.playing, isFalse);
+    expect(music.deadline, isNull);
+  });
+
+  test('本机资料重载、去重、按服务器及账号隔离', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    MusicShelf load(String host, String user) =>
+        MusicShelf(() {}, prefs: prefs, server: host, user: user);
+    final a = load('one', 'user');
+    a.favorite(songs.first);
+    a.add('夏日', songs.first);
+    a.add('夏日', songs.first);
+    a.setLyrics(songs.first, '[00:04]line');
+    final b = load('one', 'user');
+    expect(b.liked(songs.first), isTrue);
+    expect(b.playlists['夏日']!.length, 1);
+    expect(b.lyrics(songs.first), '[00:04]line');
+    expect(load('two', 'user').favorites, isEmpty);
+    expect(load('one', 'other').playlists, isEmpty);
+    b.remove('夏日', songs.first);
+    b.delete('夏日');
+    expect(load('one', 'user').playlists, isEmpty);
+  });
 
   test('暂停、定位、继续，自动顺序播放到末尾停止', () async {
     await music.play(songs, 0);

@@ -1,3 +1,4 @@
+import '../../cinema/page.dart';
 import '../../music/pages/music_page.dart';
 import '../../../shared/widgets/nas_problem.dart';
 import 'package:flutter/cupertino.dart'
@@ -181,6 +182,12 @@ class DashboardPage extends StatelessWidget {
                                                 const Color(0xff8554df)
                                               ),
                                               (
+                                                6,
+                                                CupertinoIcons.film_fill,
+                                                context.tr('影视'),
+                                                const Color(0xffcd613b)
+                                              ),
+                                              (
                                                 3,
                                                 CupertinoIcons
                                                     .arrow_down_circle_fill,
@@ -196,10 +203,13 @@ class DashboardPage extends StatelessWidget {
                                             ])
                                               Expanded(
                                                   child: InkWell(
-                                                      onTap: () => index == 5
-                                                          ? openMusic(context)
-                                                          : onNavigate
-                                                              ?.call(index),
+                                                      onTap: () => index == 6
+                                                          ? openCinema(context)
+                                                          : index == 5
+                                                              ? openMusic(
+                                                                  context)
+                                                              : onNavigate
+                                                                  ?.call(index),
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               16),

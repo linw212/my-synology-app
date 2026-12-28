@@ -1,3 +1,5 @@
+import '../../cinema/page.dart';
+import '../../packages/pages/packages_page.dart';
 import '../../dashboard/pages/dashboard_page.dart';
 import '../../../shared/widgets/glass.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -44,6 +46,11 @@ class SettingsPage extends StatelessWidget {
               _MenuItemData(CupertinoIcons.archivebox_fill, context.tr('存储管理'),
                   description: context.tr('卷容量和磁盘负载'),
                   onTap: (ctx) => openPerformance(ctx, 'storage')),
+              _MenuItemData(CupertinoIcons.film_fill, context.tr('影视库管理'),
+                  description: context.tr('共享目录与媒体扫描'),
+                  onTap: (context) => openCinema(context, manage: true)),
+              _MenuItemData(CupertinoIcons.cube_box_fill, context.tr('套件管理'),
+                  description: context.tr('已安装套件与运行状态'), onTap: openPackages),
               _MenuItemData(CupertinoIcons.wifi, context.tr('网络设置'),
                   description: context.tr('流量与网络接口'),
                   onTap: (ctx) => openPerformance(ctx, 'network')),
@@ -69,7 +76,7 @@ class SettingsPage extends StatelessWidget {
               _MenuItemData(
                 CupertinoIcons.info_circle_fill,
                 context.tr('关于'),
-                description: context.tr('版本 1.2.0'),
+                description: context.tr('版本 1.3.0'),
                 onTap: _openAboutPage,
               ),
             ],

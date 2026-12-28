@@ -9,6 +9,9 @@ import '../../../core/music/music_cubit.dart';
 import '../../../shared/widgets/glass.dart';
 import '../../../shared/widgets/nas_problem.dart';
 
+import 'player.dart';
+export 'player.dart';
+
 void openMusic(BuildContext context) {
   final music = context.read<MusicCubit>();
   final auth = context.read<AuthBloc>();
@@ -25,16 +28,6 @@ void openMusic(BuildContext context) {
                       })
                         ..load(),
                   child: const MusicPage()))));
-}
-
-void _nowPlaying(BuildContext context) {
-  final music = context.read<MusicCubit>();
-  Navigator.push(
-      context,
-      MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) =>
-              BlocProvider.value(value: music, child: const _PlayerPage())));
 }
 
 String _clock(int seconds) {
@@ -68,14 +61,17 @@ class _MusicPageState extends State<MusicPage> {
 
   @override
   Widget build(BuildContext context) {
-    final library = context.read<LibraryCubit>();
-    final state = context.watch<LibraryCubit>().state;
-    final selected =
-        context.select<MusicCubit, String?>((c) => c.state.song?.id);
-    final matches = query.text.trim().isEmpty
-        ? state.items
-        : state.items.where((s) => s.matches(query.text)).toList();
-    final color = Theme.of(context).colorScheme;
+    final library = context.watch<LibraryCubit>();
+    final state = library.state;
+    final music = context.read<MusicCubit>();
+    context.select<MusicCubit, int>((m) => m.shelf.revision);
+    final searching = query.text.trim().isNotEmpty;
+    final songs = searching
+        ? state.items.where((song) => song.matches(query.text)).toList()
+        : state.items;
+    final grouped = _groups(songs, byArtist: section == '艺人');
+    final recent = music.shelf.recent;
+    final error = state.error;
     return GlassScaffold(
         appBar: GlassBar(title: const Text('Audio Station'), actions: [
           IconButton(
@@ -83,480 +79,458 @@ class _MusicPageState extends State<MusicPage> {
               onPressed: state.loading ? null : () => library.load(),
               icon: const Icon(CupertinoIcons.arrow_clockwise))
         ]),
-        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-            ? null
-            : const MiniPlayer(inLibrary: true),
+        bottomNavigationBar: _mini(context),
         body: SafeArea(
             top: false,
             child: RefreshIndicator.adaptive(
                 onRefresh: () => library.load(),
-                child: ListView.builder(
+                child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: GlassLayout.page,
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
-                    itemCount: matches.length + 2,
-                    itemBuilder: (context, i) {
-                      if (i == 0) {
-                        return Column(children: [
-                          TextField(
-                              controller: query,
-                              onChanged: (_) => setState(() {}),
-                              textInputAction: TextInputAction.search,
-                              decoration: InputDecoration(
-                                  hintText: context.tr('筛选已载入的歌曲、艺术家或专辑'),
-                                  prefixIcon: const Icon(CupertinoIcons.search,
-                                      size: 20),
-                                  suffixIcon: query.text.isEmpty
-                                      ? null
-                                      : IconButton(
-                                          tooltip: context.tr('清空'),
-                                          onPressed: () =>
-                                              setState(query.clear),
-                                          icon: const Icon(CupertinoIcons
-                                              .xmark_circle_fill)))),
-                          Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Row(children: [
-                                Expanded(
-                                    child: Text(
-                                        context.english
-                                            ? 'Songs · ${matches.length}'
-                                            : '歌曲 · ${matches.length}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium)),
-                                if (matches.isNotEmpty)
-                                  TextButton.icon(
-                                      onPressed: () => _start(matches, 0),
-                                      icon: const Icon(
-                                          CupertinoIcons.play_circle_fill,
+                    slivers: [
+                      SliverPadding(
+                          padding: GlassLayout.page,
+                          sliver: SliverMainAxisGroup(slivers: [
+                            SliverList.list(children: [
+                              TextField(
+                                  controller: query,
+                                  onChanged: (_) => setState(() {}),
+                                  textInputAction: TextInputAction.search,
+                                  decoration: InputDecoration(
+                                      labelText: context.tr('筛选已载入的歌曲、艺术家或专辑'),
+                                      prefixIcon: const Icon(
+                                          CupertinoIcons.search,
                                           size: 20),
-                                      label: Text(context.tr('播放全部')))
-                              ]))
-                        ]);
-                      }
-                      if (i <= matches.length) {
-                        final song = matches[i - 1];
-                        return GlassPanel(
-                            margin: GlassLayout.row,
-                            radius: 21,
-                            onTap: () => _start(matches, i - 1),
-                            padding: GlassLayout.rowPadding,
-                            child: _Track(song, active: song.id == selected));
-                      }
-                      final error = state.error;
-                      if (state.loading) {
-                        return const Padding(
-                            padding: EdgeInsets.all(32),
-                            child: Center(
-                                child: CircularProgressIndicator.adaptive()));
-                      }
-                      if (error != null) {
-                        return NasProblem(message: error, retry: library.retry);
-                      }
-                      return Column(children: [
-                        if (matches.isEmpty)
-                          GlassPanel(
-                              padding: GlassLayout.inset,
-                              child: Column(children: [
-                                Icon(CupertinoIcons.music_note_list,
-                                    size: 38, color: color.primary),
-                                const SizedBox(height: 12),
-                                Text(
-                                    context.tr(state.items.isEmpty
-                                        ? '曲库为空，请检查音乐索引与访问权限'
-                                        : '已载入的歌曲中没有匹配项'),
-                                    textAlign: TextAlign.center)
-                              ])),
-                        if (state.more)
-                          TextButton.icon(
-                              onPressed: () => library.load(more: true),
-                              icon:
-                                  const Icon(CupertinoIcons.arrow_down_circle),
-                              label: Text(context.tr('加载更多')))
-                      ]);
-                    }))));
+                                      suffixIcon: query.text.isEmpty
+                                          ? null
+                                          : IconButton(
+                                              tooltip: context.tr('清空'),
+                                              onPressed: () =>
+                                                  setState(query.clear),
+                                              icon: const Icon(CupertinoIcons
+                                                  .xmark_circle_fill)))),
+                              if (!searching) ...[
+                                if (recent.isNotEmpty) ...[
+                                  _heading(
+                                      context,
+                                      '继续听',
+                                      TextButton(
+                                          onPressed: () => _open(
+                                              context,
+                                              const _Collection('最近播放',
+                                                  recent: true)),
+                                          child: Text(context.tr('最近播放')))),
+                                  _Track(recent, 0, recent: true),
+                                ],
+                                if (songs.isNotEmpty) ...[
+                                  const SizedBox(height: 16),
+                                  _Albums(section == '艺人'
+                                      ? _groups(songs, byArtist: false)
+                                      : grouped),
+                                ],
+                                Wrap(spacing: 12, children: [
+                                  TextButton.icon(
+                                      onPressed: () => _open(
+                                          context, const _Collection('我的收藏')),
+                                      icon:
+                                          const Icon(CupertinoIcons.heart_fill),
+                                      label: Text(context.tr('我的收藏'))),
+                                  TextButton.icon(
+                                      onPressed: () =>
+                                          _open(context, const _Playlists()),
+                                      icon: const Icon(
+                                          CupertinoIcons.music_note_list),
+                                      label: Text(context.tr('本机歌单'))),
+                                ]),
+                              ],
+                              Wrap(spacing: 8, children: [
+                                for (final name in ['歌曲', '专辑', '艺人'])
+                                  ChoiceChip(
+                                      label: Text(context.tr(name)),
+                                      selected: section == name,
+                                      showCheckmark: false,
+                                      onSelected: (_) =>
+                                          setState(() => section = name)),
+                              ]),
+                              _heading(
+                                  context, '已载入的歌曲', _playAll(context, songs),
+                                  count: songs.length),
+                            ]),
+                            if (section == '歌曲')
+                              _tracks(songs)
+                            else
+                              SliverList.builder(
+                                  itemCount: grouped.length,
+                                  itemBuilder: (_, i) {
+                                    final group = grouped[i];
+                                    final title = section == '艺人'
+                                        ? _artist(context, group.first)
+                                        : _album(context, group.first);
+                                    return ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: _Cover(group.first, 48),
+                                        title: _line(title),
+                                        subtitle: section == '艺人'
+                                            ? null
+                                            : _line(
+                                                _artist(context, group.first)),
+                                        trailing: Text('${group.length}'),
+                                        onTap: () => _open(context,
+                                            _Collection(title, songs: group)));
+                                  }),
+                            SliverList.list(children: [
+                              if (state.loading)
+                                const Padding(
+                                    padding: EdgeInsets.all(32),
+                                    child: Center(
+                                        child: CircularProgressIndicator
+                                            .adaptive()))
+                              else if (error != null)
+                                NasProblem(message: error, retry: library.retry)
+                              else ...[
+                                if (songs.isEmpty)
+                                  GlassPanel(
+                                      padding: GlassLayout.inset,
+                                      child: Text(
+                                          context.tr(state.items.isEmpty
+                                              ? '曲库为空，请检查音乐索引与访问权限'
+                                              : '已载入的歌曲中没有匹配项'),
+                                          textAlign: TextAlign.center)),
+                                if (state.more)
+                                  TextButton.icon(
+                                      onPressed: () => library.load(more: true),
+                                      icon: const Icon(
+                                          CupertinoIcons.arrow_down_circle),
+                                      label: Text(context.tr('加载更多'))),
+                              ]
+                            ])
+                          ]))
+                    ]))));
   }
 
-  void _start(List<Song> songs, int index) {
-    FocusScope.of(context).unfocus();
-    context.read<MusicCubit>().play(songs, index);
-    _nowPlaying(context);
+  String section = '歌曲';
+}
+
+List<List<Song>> _groups(List<Song> songs, {required bool byArtist}) {
+  final groups = <(String, String), List<Song>>{};
+  for (final song in songs) {
+    final key = (song.artist, byArtist ? '' : song.album);
+    (groups[key] ??= []).add(song);
+  }
+  return groups.values.toList();
+}
+
+String _album(BuildContext context, Song song) =>
+    song.album.isEmpty ? context.tr('未知专辑') : song.album;
+String _artist(BuildContext context, Song song) =>
+    song.artist.isEmpty ? context.tr('未知艺术家') : song.artist;
+Widget _line(String value, [TextStyle? style]) =>
+    Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+Widget? _mini(BuildContext context) =>
+    MediaQuery.viewInsetsOf(context).bottom > 0
+        ? null
+        : const MiniPlayer(inLibrary: true);
+
+void _open(BuildContext context, Widget child) {
+  FocusScope.of(context).unfocus();
+  final music = context.read<MusicCubit>();
+  Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => BlocProvider.value(value: music, child: child)));
+}
+
+void _start(BuildContext context, List<Song> songs, int index) {
+  FocusScope.of(context).unfocus();
+  context.read<MusicCubit>().play(List.of(songs), index);
+  nowPlaying(context);
+}
+
+Widget _heading(BuildContext context, String title, Widget action,
+        {int? count}) =>
+    Row(children: [
+      Expanded(
+          child: Text([context.tr(title), if (count != null) count].join(' · '),
+              style: Theme.of(context).textTheme.titleMedium)),
+      action
+    ]);
+Widget _playAll(BuildContext context, List<Song> songs) => TextButton.icon(
+    onPressed: songs.isEmpty ? null : () => _start(context, songs, 0),
+    icon: const Icon(CupertinoIcons.play_circle_fill),
+    label: Text(context.tr('播放全部')));
+
+class _Albums extends StatelessWidget {
+  const _Albums(this.groups);
+  final List<List<Song>> groups;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return SizedBox(
+        height: 128 + MediaQuery.textScalerOf(context).scale(48),
+        child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: groups.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (context, i) {
+              final song = groups[i].first;
+              final name = _album(context, song);
+              return SizedBox(
+                  width: 120,
+                  child: InkWell(
+                      onTap: () =>
+                          _open(context, _Collection(name, songs: groups[i])),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _Cover(song, 120),
+                            const SizedBox(height: 6),
+                            _line(name, theme.titleSmall),
+                            _line(_artist(context, song), theme.bodySmall)
+                          ])));
+            }));
   }
 }
 
-class _Art extends StatelessWidget {
+class _Cover extends StatefulWidget {
+  _Cover(this.song, this.size) : super(key: ValueKey(song.id));
   final Song song;
   final double size;
-  final Uint8List? bytes;
-  const _Art(this.song, this.size, [this.bytes]);
   @override
-  Widget build(BuildContext context) {
-    const colors = [
-      Color(0xff684de5),
-      Color(0xff0987b8),
-      Color(0xffdf4674),
-      Color(0xff258383),
-      Color(0xffc95821)
-    ];
-    final color = colors[
-        (song.album.isEmpty ? song.title : song.album).hashCode %
-            colors.length];
-    final shape = BorderRadius.circular(size > 80 ? 26 : 12);
-    Widget fallback() => DecoratedBox(
-        decoration: BoxDecoration(
-            gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-              Color.lerp(color, Colors.white, .36)!,
-              color,
-              Color.lerp(color, const Color(0xff162049), .58)!
-            ])),
-        child: Icon(CupertinoIcons.music_note_2,
-            color: Colors.white, size: size * .49));
-    return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(borderRadius: shape, boxShadow: [
-          BoxShadow(
-              color: color.withValues(alpha: .24),
-              blurRadius: size * .11,
-              offset: Offset(0, size * .04))
-        ]),
-        child: ClipRRect(
-            borderRadius: shape,
-            child: bytes == null
-                ? fallback()
-                : Image.memory(bytes!,
-                    fit: BoxFit.cover,
-                    cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
-                        .ceil()
-                        .clamp(32, 1200),
-                    errorBuilder: (_, __, ___) => fallback())));
-  }
+  State<_Cover> createState() => _CoverState();
 }
 
-class _Track extends StatelessWidget {
-  final Song song;
-  final bool active;
-  const _Track(this.song, {required this.active});
+class _CoverState extends State<_Cover> {
+  late final cover = context.read<MusicCubit>().station.cover(widget.song.id);
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(children: [
-      _Art(song, 44),
-      const SizedBox(width: 13),
-      Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(_title(context, song),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall
-                ?.copyWith(color: active ? theme.colorScheme.primary : null)),
-        const SizedBox(height: 4),
-        Text(_subtitle(context, song),
-            style: theme.textTheme.bodySmall,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis)
-      ])),
-      const SizedBox(width: 10),
-      if (active)
-        Icon(CupertinoIcons.waveform, color: theme.colorScheme.primary)
-      else if (song.seconds > 0)
-        Text(_clock(song.seconds), style: theme.textTheme.bodySmall)
-      else
-        const Icon(CupertinoIcons.play_fill, size: 15)
-    ]);
-  }
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+      future: cover,
+      builder: (_, snapshot) =>
+          PlayerArt(widget.song, widget.size, bytes: snapshot.data));
 }
 
-class MiniPlayer extends StatelessWidget {
-  final bool inLibrary;
-  const MiniPlayer({super.key, this.inLibrary = false});
+class _Collection extends StatelessWidget {
+  const _Collection(this.name,
+      {this.songs, this.playlist = false, this.recent = false});
+  final String name;
+  final List<Song>? songs;
+  final bool playlist, recent;
   @override
   Widget build(BuildContext context) {
-    final player = context.read<MusicCubit>();
-    final (song, art, loading, playing, error) = context
-        .select<MusicCubit, (Song?, Uint8List?, bool, bool, String?)>((c) {
-      final s = c.state;
-      return (s.song, s.art, s.loading, s.playing, s.error);
-    });
-    if (song == null) return const SizedBox.shrink();
-    return SafeArea(
-        top: false,
-        bottom: inLibrary,
-        minimum: EdgeInsets.fromLTRB(14, 6, 14, inLibrary ? 10 : 2),
-        child: GlassPanel(
-            radius: 30,
-            blur: true,
-            onTap: () => _nowPlaying(context),
-            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-            child: Row(children: [
-              _Art(song, 40, art),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text(_title(context, song),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall),
-                    Text(
-                        error != null
-                            ? context.tr('播放失败，点此重试')
-                            : _subtitle(context, song),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall)
-                  ])),
-              if (loading)
-                const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2)))
-              else
+    context.select<MusicCubit, int>((m) => m.shelf.revision);
+    final shelf = context.read<MusicCubit>().shelf;
+    final tracks = songs ??
+        (playlist
+            ? shelf.playlists[name] ?? <Song>[]
+            : recent
+                ? shelf.recent
+                : shelf.favorites);
+    return GlassScaffold(
+        appBar: GlassBar(
+            title: _line(playlist || songs != null ? name : context.tr(name)),
+            actions: [
+              if (playlist)
                 IconButton(
-                    tooltip: context.tr(error != null
-                        ? '重试'
-                        : playing
-                            ? '暂停'
-                            : '播放'),
-                    onPressed: player.toggle,
-                    icon: Icon(error != null
-                        ? CupertinoIcons.arrow_clockwise
-                        : playing
-                            ? CupertinoIcons.pause_fill
-                            : CupertinoIcons.play_fill)),
-              IconButton(
-                  tooltip: context.tr('下一首'),
-                  onPressed: () => player.skip(1),
-                  icon: const Icon(CupertinoIcons.forward_end_fill)),
-              IconButton(
-                  tooltip: context.tr('停止播放'),
-                  onPressed: player.stop,
-                  icon: const Icon(CupertinoIcons.xmark, size: 18))
+                    tooltip: context.tr('删除歌单'),
+                    icon: const Icon(CupertinoIcons.trash),
+                    onPressed: () async {
+                      final yes = await showDialog<bool>(
+                          context: context,
+                          builder: (dialog) => AlertDialog(
+                                  title: Text(context.tr('删除歌单')),
+                                  content: Text(name),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () => Navigator.pop(dialog),
+                                        child: Text(context.tr('取消'))),
+                                    TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(dialog, true),
+                                        child: Text(context.tr('删除')))
+                                  ]));
+                      if (yes == true && context.mounted) {
+                        shelf.delete(name);
+                        Navigator.pop(context);
+                      }
+                    })
+            ]),
+        bottomNavigationBar: _mini(context),
+        body: SafeArea(
+            top: false,
+            child: CustomScrollView(slivers: [
+              SliverToBoxAdapter(
+                  child: tracks.isEmpty
+                      ? Center(child: Text(context.tr('暂无歌曲')))
+                      : _playAll(context, tracks)),
+              SliverPadding(
+                  padding: GlassLayout.page,
+                  sliver: _tracks(tracks,
+                      playlist: playlist ? name : null, recent: recent)),
             ])));
   }
 }
 
-class _PlayerPage extends StatefulWidget {
-  const _PlayerPage();
-  @override
-  State<_PlayerPage> createState() => _PlayerPageState();
-}
+Widget _tracks(List<Song> tracks, {String? playlist, bool recent = false}) =>
+    SliverList.builder(
+        itemCount: tracks.length,
+        itemBuilder: (_, index) =>
+            _Track(tracks, index, playlist: playlist, recent: recent));
 
-class _PlayerPageState extends State<_PlayerPage> {
-  double? seeking;
+class _Track extends StatelessWidget {
+  const _Track(this.songs, this.index, {this.playlist, this.recent = false});
+  final List<Song> songs;
+  final int index;
+  final String? playlist;
+  final bool recent;
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<MusicCubit>();
-    final state = context.watch<MusicCubit>().state;
-    final song = state.song;
-    if (song == null) return const SizedBox.shrink();
+    final song = songs[index];
+    final active =
+        context.select<MusicCubit, bool>((m) => m.state.song?.id == song.id);
     final theme = Theme.of(context);
-    final total = state.duration.isNegative ? 0 : state.duration.inMilliseconds;
-    final position = seeking ?? state.position.inMilliseconds.toDouble();
-    final canSeek = total > 0 && state.error == null;
-    final (modeIcon, modeLabel) = switch (state.mode) {
-      PlayMode.order => (CupertinoIcons.list_bullet, '顺序播放'),
-      PlayMode.one => (CupertinoIcons.repeat_1, '单曲循环'),
-      PlayMode.all => (CupertinoIcons.repeat, '列表循环'),
-      PlayMode.shuffle => (CupertinoIcons.shuffle, '随机播放')
-    };
-    return GlassScaffold(
-        vivid: true,
-        appBar: GlassBar(
-            title: Text(context.tr('正在播放')),
-            leading: IconButton(
-                tooltip: context.tr('收起'),
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(CupertinoIcons.chevron_down)),
-            actions: [
+    void menu() => _menu(context, song, playlist: playlist, recent: recent);
+    return InkWell(
+        onTap: () => _start(context, songs, index),
+        onLongPress: menu,
+        child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(children: [
+              _Cover(song, 48),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    _line(
+                        _title(context, song),
+                        theme.textTheme.titleSmall?.copyWith(
+                            color: active ? theme.colorScheme.primary : null)),
+                    _line(_subtitle(context, song), theme.textTheme.bodySmall)
+                  ])),
+              if (active)
+                Icon(CupertinoIcons.waveform, color: theme.colorScheme.primary)
+              else if (song.seconds > 0)
+                Text(_clock(song.seconds), style: theme.textTheme.bodySmall),
               IconButton(
-                  tooltip: context.tr('播放队列'),
-                  onPressed: () => _queue(cubit),
-                  icon: const Icon(CupertinoIcons.music_note_list))
-            ]),
+                  tooltip: context.tr('更多操作'),
+                  onPressed: menu,
+                  icon: const Icon(CupertinoIcons.ellipsis))
+            ])));
+  }
+}
+
+Future<void> _menu(BuildContext context, Song song,
+    {String? playlist, required bool recent}) async {
+  final music = context.read<MusicCubit>();
+  final shelf = music.shelf;
+  final liked = shelf.liked(song);
+  final actions = <String, (IconData, VoidCallback)>{
+    '下一首播放': (
+      CupertinoIcons.forward_end,
+      () => music.enqueue(song, next: true)
+    ),
+    '加入队尾': (CupertinoIcons.text_append, () => music.enqueue(song)),
+    liked ? '取消收藏' : '收藏': (
+      liked ? CupertinoIcons.heart_slash : CupertinoIcons.heart,
+      () => shelf.favorite(song)
+    ),
+    '加入本机歌单': (
+      CupertinoIcons.music_note_list,
+      () => _open(context, _Playlists(song: song))
+    ),
+    if (playlist != null)
+      '从歌单移除': (
+        CupertinoIcons.minus_circle,
+        () => shelf.remove(playlist, song)
+      ),
+    if (recent)
+      '从最近播放移除': (CupertinoIcons.minus_circle, () => shelf.forget(song)),
+  };
+  final action = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      builder: (sheet) => SafeArea(
+              child: ListView(shrinkWrap: true, children: [
+            for (final entry in actions.entries)
+              ListTile(
+                  leading: Icon(entry.value.$1),
+                  title: Text(context.tr(entry.key)),
+                  onTap: () => Navigator.pop(sheet, entry.value.$2))
+          ])));
+  if (context.mounted) action?.call();
+}
+
+class _Playlists extends StatelessWidget {
+  const _Playlists({this.song});
+  final Song? song;
+  @override
+  Widget build(BuildContext context) {
+    context.select<MusicCubit, int>((m) => m.shelf.revision);
+    final shelf = context.read<MusicCubit>().shelf;
+    final playlists = shelf.playlists;
+    final track = song;
+    void choose(String name) {
+      if (track != null) {
+        shelf.add(name, track);
+        Navigator.pop(context);
+      } else {
+        _open(context, _Collection(name, playlist: true));
+      }
+    }
+
+    Future<void> create() async {
+      String draft = '';
+      final name = await showDialog<String>(
+          context: context,
+          builder: (dialog) => StatefulBuilder(
+              builder: (_, update) => AlertDialog(
+                      title: Text(context.tr('新建歌单')),
+                      content: TextField(
+                          autofocus: true,
+                          maxLength: 80,
+                          decoration:
+                              InputDecoration(labelText: context.tr('歌单名称')),
+                          onChanged: (value) =>
+                              update(() => draft = value.trim())),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(dialog),
+                            child: Text(context.tr('取消'))),
+                        TextButton(
+                            onPressed:
+                                draft.isEmpty || playlists.containsKey(draft)
+                                    ? null
+                                    : () => Navigator.pop(dialog, draft),
+                            child: Text(context.tr('创建')))
+                      ])));
+      if (name == null || !context.mounted) return;
+      if (track == null) {
+        shelf.create(name);
+      } else {
+        choose(name);
+      }
+    }
+
+    return GlassScaffold(
+        appBar: GlassBar(
+            title: Text(context.tr(track == null ? '本机歌单' : '加入本机歌单'))),
+        bottomNavigationBar: _mini(context),
         body: SafeArea(
             top: false,
-            child: LayoutBuilder(builder: (context, box) {
-              final size = (box.maxWidth * .68)
-                  .clamp(100.0, (box.maxHeight * .42).clamp(110.0, 360.0));
-              return SingleChildScrollView(
-                  padding: GlassLayout.page,
-                  child: Center(
-                      child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 460),
-                          child: Column(children: [
-                            const SizedBox(height: 12),
-                            AnimatedScale(
-                                scale: state.playing ? 1 : .94,
-                                duration: glassMotion(context),
-                                child: _Art(song, size, state.art)),
-                            const SizedBox(height: 24),
-                            GlassPanel(
-                                blur: true,
-                                padding: GlassLayout.inset,
-                                child: Column(children: [
-                                  Text(_title(context, song),
-                                      textAlign: TextAlign.center,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.titleLarge),
-                                  const SizedBox(height: 6),
-                                  Text(_subtitle(context, song),
-                                      textAlign: TextAlign.center,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                              color: theme.colorScheme
-                                                  .onSurfaceVariant)),
-                                  if (state.error != null)
-                                    Padding(
-                                        padding: const EdgeInsets.only(top: 12),
-                                        child: Text(context.tr(state.error!),
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                                color:
-                                                    theme.colorScheme.error))),
-                                  Slider(
-                                      value:
-                                          position.clamp(0, total).toDouble(),
-                                      max: total > 0 ? total.toDouble() : 1,
-                                      onChanged: canSeek
-                                          ? (v) => setState(() => seeking = v)
-                                          : null,
-                                      onChangeEnd: (v) {
-                                        cubit.seek(
-                                            Duration(milliseconds: v.round()));
-                                        setState(() => seeking = null);
-                                      }),
-                                  Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(_clock(position ~/ 1000),
-                                            style: theme.textTheme.bodySmall),
-                                        Text(
-                                            total > 0
-                                                ? _clock(total ~/ 1000)
-                                                : song.seconds > 0
-                                                    ? _clock(song.seconds)
-                                                    : '–:––',
-                                            style: theme.textTheme.bodySmall)
-                                      ]),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceEvenly,
-                                      children: [
-                                        IconButton(
-                                            iconSize: 26,
-                                            tooltip: context.tr('上一首'),
-                                            onPressed: () => cubit.skip(-1),
-                                            icon: const Icon(CupertinoIcons
-                                                .backward_end_fill)),
-                                        if (state.loading)
-                                          const SizedBox.square(
-                                              dimension: 56,
-                                              child: Center(
-                                                  child:
-                                                      CircularProgressIndicator
-                                                          .adaptive()))
-                                        else
-                                          IconButton.filled(
-                                              iconSize: 28,
-                                              style: IconButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size.square(60),
-                                                  backgroundColor:
-                                                      theme.colorScheme.primary,
-                                                  foregroundColor: theme
-                                                      .colorScheme.onPrimary),
-                                              tooltip:
-                                                  context.tr(state.error != null
-                                                      ? '重试'
-                                                      : state.playing
-                                                          ? '暂停'
-                                                          : '播放'),
-                                              onPressed: cubit.toggle,
-                                              icon: Icon(state.error != null
-                                                  ? CupertinoIcons
-                                                      .arrow_clockwise
-                                                  : state.playing
-                                                      ? CupertinoIcons
-                                                          .pause_fill
-                                                      : CupertinoIcons
-                                                          .play_fill)),
-                                        IconButton(
-                                            iconSize: 26,
-                                            tooltip: context.tr('下一首'),
-                                            onPressed: () => cubit.skip(1),
-                                            icon: const Icon(CupertinoIcons
-                                                .forward_end_fill)),
-                                      ]),
-                                  const SizedBox(height: 10),
-                                  Wrap(
-                                      alignment: WrapAlignment.center,
-                                      spacing: 10,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        TextButton.icon(
-                                            onPressed: () => cubit.mode(PlayMode
-                                                    .values[
-                                                (state.mode.index + 1) %
-                                                    PlayMode.values.length]),
-                                            icon: Icon(modeIcon, size: 19),
-                                            label: Text(context.tr(modeLabel))),
-                                        TextButton(
-                                            onPressed: () => _queue(cubit),
-                                            child: Text(
-                                                '${state.index + 1} / ${state.queue.length}')),
-                                        if (state.buffering)
-                                          const SizedBox.square(
-                                              dimension: 16,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2))
-                                      ])
-                                ]))
-                          ]))));
-            })));
-  }
-
-  void _queue(MusicCubit cubit) {
-    showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (sheet) => SafeArea(
-            child: FractionallySizedBox(
-                heightFactor: .64,
-                child: Column(children: [
-                  Text(context.tr('播放队列'),
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 12),
-                  Expanded(
-                      child: BlocBuilder<MusicCubit, PlayerState>(
-                          bloc: cubit,
-                          buildWhen: (a, b) => a.index != b.index,
-                          builder: (_, state) => ListView.builder(
-                              itemCount: state.queue.length,
-                              itemBuilder: (_, i) => InkWell(
-                                  onTap: () {
-                                    Navigator.pop(sheet);
-                                    cubit.play(state.queue, i);
-                                  },
-                                  child: Padding(
-                                      padding: GlassLayout.rowPadding,
-                                      child: _Track(state.queue[i],
-                                          active: i == state.index))))))
-                ]))));
+            child: ListView(padding: GlassLayout.page, children: [
+              ListTile(
+                  onTap: create,
+                  leading: const Icon(CupertinoIcons.plus_circle),
+                  title: Text(context.tr('新建歌单'))),
+              if (playlists.isEmpty) Center(child: Text(context.tr('暂无歌单'))),
+              for (final entry in playlists.entries)
+                ListTile(
+                    leading: const Icon(CupertinoIcons.music_note_list),
+                    title: _line(entry.key),
+                    trailing: track != null &&
+                            entry.value.any((s) => s.id == track.id)
+                        ? const Icon(CupertinoIcons.check_mark)
+                        : Text('${entry.value.length}'),
+                    onTap: () => choose(entry.key)),
+            ])));
   }
 }

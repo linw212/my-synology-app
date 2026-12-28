@@ -7,6 +7,9 @@ import '../api/nas_connection.dart';
 import '../gallery/stream_source.dart';
 import '../utils/session_error_helper.dart';
 import 'audio_station.dart';
+import 'music_shelf.dart';
+import 'media_bridge.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class LibraryState {
   const LibraryState(
@@ -67,6 +70,7 @@ enum PlayMode { order, all, one, shuffle }
 class PlayerState {
   const PlayerState(
       {this.queue = const [],
+      this.entryIds = const [],
       this.index = 0,
       this.mode = PlayMode.order,
       this.loading = false,
@@ -77,6 +81,7 @@ class PlayerState {
       this.error,
       this.art});
   final List<Song> queue;
+  final List<int> entryIds;
   final int index;
   final PlayMode mode;
   final bool loading, playing, buffering;
@@ -87,12 +92,16 @@ class PlayerState {
 
   PlayerState update(
           {VideoPlayerValue? value,
+          List<Song>? queue,
+          List<int>? entryIds,
+          int? index,
           PlayMode? mode,
           Uint8List? art,
           String? failure}) =>
       PlayerState(
-          queue: queue,
-          index: index,
+          queue: queue ?? this.queue,
+          entryIds: entryIds ?? this.entryIds,
+          index: index ?? this.index,
           mode: mode ?? this.mode,
           art: art ?? this.art,
           loading: failure == null && value == null && loading,
@@ -106,9 +115,81 @@ class PlayerState {
 /// Owns exactly one decoder. All asynchronous callbacks are scoped to a track.
 class MusicCubit extends Cubit<PlayerState> {
   MusicCubit(this.station,
-      {VideoPlayerController Function(StreamSource)? createPlayer})
+      {bool enableMedia = false,
+      SharedPreferences? prefs,
+      String? server,
+      String? user,
+      VideoPlayerController Function(StreamSource)? createPlayer})
       : _create = createPlayer ?? _native,
-        super(const PlayerState());
+        super(const PlayerState()) {
+    shelf = MusicShelf(_refresh, prefs: prefs, server: server, user: user);
+    _bridge = enableMedia ? MediaBridge(this) : null;
+  }
+  late final MusicShelf shelf;
+  late final MediaBridge? _bridge;
+  bool get backgroundActive => _bridge?.active ?? false;
+  int _serial = 0;
+  Timer? _timer;
+  DateTime? _deadline;
+  DateTime? get deadline => _deadline;
+  void _refresh() {
+    if (!isClosed) emit(state.update());
+  }
+
+  void sleep(Duration? duration) {
+    _timer?.cancel();
+    _deadline = duration == null ? null : DateTime.now().add(duration);
+    if (duration != null) {
+      _timer = Timer(duration, () {
+        _deadline = null;
+        pause();
+        _refresh();
+      });
+    }
+    _refresh();
+  }
+
+  void _edit(List<Song> queue, List<int> ids, int index) {
+    emit(state.update(
+        queue: List.unmodifiable(queue),
+        entryIds: List.unmodifiable(ids),
+        index: index));
+  }
+
+  void enqueue(Song song, {bool next = false}) {
+    if (state.queue.isEmpty) {
+      unawaited(play([song], 0));
+      return;
+    }
+    final at = next ? state.index + 1 : state.queue.length;
+    _edit([...state.queue]..insert(at, song),
+        [...state.entryIds]..insert(at, ++_serial), state.index);
+  }
+
+  void reorder(int from, int to) {
+    final ids = [...state.entryIds];
+    if (from < 0 || from >= ids.length || to < 0 || to > ids.length) return;
+    final current = ids[state.index];
+    final songs = [...state.queue];
+    if (to > from) to--;
+    ids.insert(to, ids.removeAt(from));
+    songs.insert(to, songs.removeAt(from));
+    _edit(songs, ids, ids.indexOf(current));
+  }
+
+  void removeAt(int at) {
+    if (at < 0 || at >= state.queue.length) return;
+    final songs = [...state.queue]..removeAt(at);
+    final ids = [...state.entryIds]..removeAt(at);
+    if (songs.isEmpty) {
+      stop();
+    } else if (at == state.index) {
+      unawaited(_start(songs, at % songs.length, ids));
+    } else {
+      _edit(songs, ids, state.index - (at < state.index ? 1 : 0));
+    }
+  }
+
   final AudioStation station;
   final VideoPlayerController Function(StreamSource) _create;
   static VideoPlayerController _native(StreamSource source) =>
@@ -147,12 +228,20 @@ class MusicCubit extends Cubit<PlayerState> {
     unawaited(_release());
   }
 
-  Future<void> play(List<Song> songs, int index) async {
+  Future<void> play(List<Song> songs, int index) => _start(
+      songs,
+      index,
+      identical(songs, state.queue)
+          ? state.entryIds
+          : List.generate(songs.length, (_) => ++_serial));
+
+  Future<void> _start(List<Song> songs, int index, List<int> ids) async {
     if (isClosed || index < 0 || index >= songs.length) return;
     final rev = ++_revision;
     _paused = false;
     final song = songs[index];
     emit(PlayerState(
+        entryIds: List.unmodifiable(ids),
         queue: identical(songs, state.queue) ? songs : List.unmodifiable(songs),
         index: index,
         mode: state.mode,
@@ -195,7 +284,7 @@ class MusicCubit extends Cubit<PlayerState> {
 
       player.addListener(changed);
       changed();
-      if (!_paused && _current(rev)) await player.play();
+      if (!_paused && _current(rev)) await _resume(player);
     } catch (e) {
       _fail(rev, e);
     }
@@ -229,6 +318,17 @@ class MusicCubit extends Cubit<PlayerState> {
     }
   }
 
+  int? _recordedRevision;
+  Future<void> _resume(VideoPlayerController player) async {
+    final rev = _revision;
+    // video_player signals isPlaying before the platform accepts play().
+    await player.play();
+    if (_current(rev) && player.value.isPlaying && _recordedRevision != rev) {
+      _recordedRevision = rev;
+      shelf.remember(state.song!);
+    }
+  }
+
   void pause() {
     _paused = true;
     unawaited(_command((player) => player.pause()));
@@ -242,13 +342,15 @@ class MusicCubit extends Cubit<PlayerState> {
       pause();
     } else {
       _paused = false;
-      unawaited(_command((player) => player.play()));
+      unawaited(_command(_resume));
     }
   }
 
   void seek(Duration position) =>
       unawaited(_command((player) => player.seekTo(position)));
   void stop() {
+    _timer?.cancel();
+    _deadline = null;
     ++_revision;
     emit(const PlayerState());
     unawaited(_release());
@@ -257,6 +359,8 @@ class MusicCubit extends Cubit<PlayerState> {
   @override
   Future<void> close() async {
     ++_revision;
+    _timer?.cancel();
+    _bridge?.dispose();
     station.close();
     await _release();
     await super.close();

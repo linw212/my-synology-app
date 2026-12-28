@@ -10,7 +10,8 @@ class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
   static const _appName = 'My Synology NAS';
-  static const _appVersion = '1.2.0';
+  static const _appVersion =
+      String.fromEnvironment('APP_VERSION', defaultValue: '1.3.0');
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +68,7 @@ class AboutPage extends StatelessWidget {
                 _buildServiceRow(context, 'Audio Station', context.tr('音乐')),
                 _buildServiceRow(
                     context, 'System Info / Utilization', context.tr('系统监控')),
+                _buildServiceRow(context, 'Package Center', context.tr('套件管理')),
                 _buildServiceRow(context, 'Core Storage', context.tr('存储空间')),
               ],
             ),
@@ -106,6 +108,7 @@ class AboutPage extends StatelessWidget {
                 'Synology Photos' => CupertinoIcons.photo_fill,
                 'Download Station' => CupertinoIcons.arrow_down_circle_fill,
                 'Audio Station' => CupertinoIcons.music_note_2,
+                'Package Center' => CupertinoIcons.cube_box_fill,
                 'Core Storage' => CupertinoIcons.layers_fill,
                 _ => CupertinoIcons.gauge
               },

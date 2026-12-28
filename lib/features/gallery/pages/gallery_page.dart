@@ -1,3 +1,5 @@
+import 'package:flutter/rendering.dart' show RenderMetaData, BoxHitTestResult;
+import 'package:flutter/scheduler.dart' show Ticker;
 import '../../../core/music/music_cubit.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import '../../../core/api/web_proxy_helper.dart';
@@ -28,7 +30,7 @@ class GalleryPage extends StatefulWidget {
 }
 
 class GalleryPageState extends State<GalleryPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late TabController _tabController;
   final _personal = GlobalKey<PhotoFoldersState>();
   final _shared = GlobalKey<PhotoFoldersState>();
@@ -65,6 +67,7 @@ class GalleryPageState extends State<GalleryPage>
 
   @override
   void dispose() {
+    _edgeTicker.dispose();
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
@@ -81,6 +84,7 @@ class GalleryPageState extends State<GalleryPage>
   int _tab = 0;
   void _onTabChanged() {
     if (_tab == _tabController.index) return;
+    _stopDrag();
     if (_isMultiSelectMode) widget.onSelectionChanged?.call(false);
     setState(() {
       _tab = _tabController.index;
@@ -100,15 +104,145 @@ class GalleryPageState extends State<GalleryPage>
   bool _isMultiSelectMode = false;
   final Set<String> _selectedPhotoIds = {};
 
-  /// 长按进入多选模式并选中该项
-  void _enterMultiSelect(PhotoItem photo) {
-    if (_batchActive) return;
+  final _surfaceKey = GlobalKey();
+  _PhotoDrag? _drag;
+  late final Ticker _edgeTicker = createTicker(_scrollFrame);
+  Duration _lastFrame = Duration.zero;
+
+  // 手势由列表外层持有，起点所在的懒加载行回收后仍会收到移动和抬手。
+  Widget _dragSurface(Widget child) => Listener(
+        key: _surfaceKey,
+        onPointerCancel: (_) => _finishDrag(),
+        child: GestureDetector(
+          excludeFromSemantics: true,
+          onLongPressStart: (event) {
+            final hit = _photoAt(event.globalPosition);
+            if (hit != null) _startDrag(hit);
+          },
+          onLongPressMoveUpdate: (event) => _moveDrag(event.globalPosition),
+          onLongPressEnd: (_) => _finishDrag(),
+          child: child,
+        ),
+      );
+
+  _PhotoHit? _photoAt(Offset point) {
+    // 拖动时外层阻止新触点，原手指仍可在列表内命中照片。
+    final box = _surfaceKey.currentContext!.findRenderObject() as RenderBox;
+    final result = BoxHitTestResult();
+    box.hitTest(result, position: box.globalToLocal(point));
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is RenderMetaData && target.metaData is _PhotoHit) {
+        return target.metaData as _PhotoHit;
+      }
+    }
+    return null;
+  }
+
+  void _startDrag(_PhotoHit hit) {
+    if (_batchActive || _drag != null) return;
     HapticFeedback.selectionClick();
-    widget.onSelectionChanged?.call(true);
+    if (!_isMultiSelectMode) widget.onSelectionChanged?.call(true);
+    _drag = _PhotoDrag(hit.id, _selectedPhotoIds.toSet(),
+        Scrollable.of(hit.context, axis: Axis.vertical));
+    _extendDrag(hit);
+  }
+
+  void _extendDrag(_PhotoHit hit) {
+    final drag = _drag!;
+    final state = context.read<GalleryBloc>().state;
+    if (drag.state != state) {
+      drag.state = state;
+      drag.ids = _collectPhotos(state).map((p) => p.id).toList();
+      drag.end = null;
+    }
+    if (drag.end == hit.id) return;
+    final first = drag.ids.indexOf(drag.start);
+    final last = drag.ids.indexOf(hit.id);
+    if (first < 0 || last < 0) return;
+    drag.end = hit.id;
+    final range = drag.ids.getRange(
+        first < last ? first : last, (first < last ? last : first) + 1);
     setState(() {
       _isMultiSelectMode = true;
-      _selectedPhotoIds.add(photo.id);
+      _selectedPhotoIds
+        ..clear()
+        ..addAll(drag.before);
+      if (drag.before.contains(drag.start)) {
+        _selectedPhotoIds.removeAll(range);
+      } else {
+        _selectedPhotoIds.addAll(range);
+      }
     });
+  }
+
+  void _moveDrag(Offset point) {
+    final drag = _drag;
+    if (drag == null || !drag.vertical.mounted) return;
+    drag.moved = true;
+    drag.point = point;
+    // 超出视口时仍命中网格边缘，跳过两侧留白。
+    final box = drag.vertical.context.findRenderObject() as RenderBox;
+    if (box.size.width < 40 || box.size.height < 16) return;
+    final local = box.globalToLocal(point);
+    final hit = _photoAt(box.localToGlobal(Offset(
+      local.dx.clamp(20, box.size.width - 20),
+      local.dy.clamp(8, box.size.height - 8),
+    )));
+    if (hit != null) {
+      _extendDrag(hit);
+      final nearest = Scrollable.of(hit.context);
+      drag.horizontal = nearest == drag.vertical ? null : nearest;
+    }
+    if (!_edgeTicker.isActive) {
+      _lastFrame = Duration.zero;
+      _edgeTicker.start();
+    }
+  }
+
+  void _scrollFrame(Duration elapsed) {
+    final drag = _drag!;
+    final seconds = (elapsed - _lastFrame).inMicroseconds / 1000000;
+    _lastFrame = elapsed;
+    if (seconds == 0) return;
+    for (final scroll in [drag.vertical, drag.horizontal]) {
+      if (scroll == null || !scroll.mounted) continue;
+      final box = scroll.context.findRenderObject() as RenderBox;
+      final local = box.globalToLocal(drag.point);
+      final vertical = scroll == drag.vertical;
+      final distance = vertical ? local.dy : local.dx;
+      final length = vertical ? box.size.height : box.size.width;
+      const edge = 48.0;
+      final speed = distance < edge
+          ? distance - edge
+          : distance > length - edge
+              ? distance - length + edge
+              : 0.0;
+      if (speed == 0) continue;
+      final position = scroll.position;
+      final delta = speed.clamp(-edge, edge) * 16 * seconds;
+      final next = (position.pixels + delta)
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
+      if (next == position.pixels) continue;
+      position.jumpTo(next);
+      // 等懒加载列表完成布局再命中手指下的新照片。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _drag == drag) _moveDrag(drag.point);
+      });
+      return;
+    }
+    _edgeTicker.stop();
+  }
+
+  void _stopDrag() {
+    _edgeTicker.stop();
+    _drag = null;
+  }
+
+  void _finishDrag() {
+    if (_drag == null) return;
+    setState(_stopDrag);
+    if (_selectedPhotoIds.isEmpty) _exitMultiSelect();
   }
 
   /// 点按切换选中状态；清空后自动退出多选模式
@@ -133,6 +267,7 @@ class GalleryPageState extends State<GalleryPage>
       setState(() => _stopBatch = true);
       return;
     }
+    _stopDrag();
     if (_isMultiSelectMode) widget.onSelectionChanged?.call(false);
     setState(() {
       _isMultiSelectMode = false;
@@ -151,6 +286,16 @@ class GalleryPageState extends State<GalleryPage>
   /// 从当前状态中提取全部照片（供全选使用）
   List<PhotoItem> _collectPhotos(GalleryState state) {
     if (state is GalleryPhotosLoaded) {
+      if (state.viewMode == 'month') {
+        return _groupDateGroupsByMonth(state.dateGroups)
+            .expand((g) => g.photos)
+            .toList();
+      }
+      if (state.viewMode == 'year') {
+        return _groupDateGroupsByYear(state.dateGroups)
+            .expand((g) => g.photos)
+            .toList();
+      }
       return state.dateGroups.expand((g) => g.photos).toList();
     }
     if (state is GalleryAlbumPhotosLoaded) return state.photos;
@@ -160,9 +305,17 @@ class GalleryPageState extends State<GalleryPage>
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<GalleryBloc, GalleryState>(
+    return BlocConsumer<GalleryBloc, GalleryState>(
+      listener: (context, state) {
+        // 等待分页时可能已到旧列表底部，下一页布局后从原位置继续滑选。
+        final drag = _drag;
+        if (drag == null || !drag.moved) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _drag == drag) _moveDrag(drag.point);
+        });
+      },
       builder: (context, state) {
-        return Scaffold(
+        final page = Scaffold(
           backgroundColor: Colors.transparent,
           resizeToAvoidBottomInset: false,
           bottomNavigationBar: _isMultiSelectMode ? _selectionBar() : null,
@@ -171,7 +324,7 @@ class GalleryPageState extends State<GalleryPage>
               _buildHeader(context, state),
               if (!_isMultiSelectMode) _buildTabBar(context),
               Expanded(
-                child: TabBarView(
+                child: _dragSurface(TabBarView(
                   controller: _tabController,
                   physics: _isMultiSelectMode
                       ? const NeverScrollableScrollPhysics()
@@ -188,11 +341,12 @@ class GalleryPageState extends State<GalleryPage>
                     else
                       const SizedBox.shrink(),
                   ],
-                ),
+                )),
               ),
             ],
           ),
         );
+        return AbsorbPointer(absorbing: _drag != null, child: page);
       },
     );
   }
@@ -707,22 +861,15 @@ class GalleryPageState extends State<GalleryPage>
 
     final isSelected = _selectedPhotoIds.contains(photo.id);
 
-    return GestureDetector(
-        key: ValueKey('media-${photo.id}'),
+    final hit = _PhotoHit(photo.id, context);
+    final tile = GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           // 多选模式下点按 = 切换选中；否则打开查看器
           if (_isMultiSelectMode) {
             _toggleSelection(photo);
           } else {
             _openPhotoViewer(context, photos ?? [photo], index);
-          }
-        },
-        onLongPress: () {
-          // 长按进入多选模式并选中该项
-          if (_isMultiSelectMode) {
-            _toggleSelection(photo);
-          } else {
-            _enterMultiSelect(photo);
           }
         },
         child: AnimatedScale(
@@ -794,6 +941,17 @@ class GalleryPageState extends State<GalleryPage>
                 ],
               ),
             )));
+    return Semantics(
+      key: ValueKey('media-${photo.id}'),
+      container: true,
+      label: photo.name,
+      selected: _isMultiSelectMode ? isSelected : null,
+      onLongPress: () {
+        _startDrag(hit);
+        _finishDrag();
+      },
+      child: MetaData(metaData: hit, child: tile),
+    );
   }
 
   Widget _buildAlbumsTab(BuildContext context, GalleryState state) {
@@ -1350,4 +1508,23 @@ class GalleryPageState extends State<GalleryPage>
       }
     }
   }
+}
+
+class _PhotoHit {
+  final String id;
+  final BuildContext context;
+  const _PhotoHit(this.id, this.context);
+}
+
+class _PhotoDrag {
+  final String start;
+  final Set<String> before;
+  final ScrollableState vertical;
+  ScrollableState? horizontal;
+  GalleryState? state;
+  List<String> ids = [];
+  String? end;
+  bool moved = false;
+  Offset point = Offset.zero;
+  _PhotoDrag(this.start, this.before, this.vertical);
 }

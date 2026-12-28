@@ -24,6 +24,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
+      var controls = 0;
+      var running = true;
       final dio = Dio()
         ..interceptors.add(InterceptorsWrapper(onRequest: (r, handler) {
           final uri = WebProxyHelper.isProxyUri(r.uri)
@@ -85,6 +87,37 @@ void main() {
               {'name': 'test.txt', 'path': '/home/test.txt', 'isdir': false}
             ]
           };
+          if (query['api'] == 'SYNO.API.Info') {
+            for (final name in [
+              'SYNO.Core.Package',
+              'SYNO.Core.Package.Control'
+            ]) {
+              data[name] = {'path': 'entry.cgi', 'maxVersion': 1};
+            }
+          }
+          if (query['api'] == 'SYNO.Core.Package') {
+            data['packages'] = [
+              {
+                'id': 'Sample',
+                'name': 'Sample Server',
+                'version': '2.1',
+                'additional': {
+                  'status': running ? 'running' : 'stopped',
+                  'startable': true
+                }
+              },
+              {
+                'id': 'Other',
+                'name': 'Read Only',
+                'status': 'stopped',
+                'startable': false
+              }
+            ];
+          }
+          if (query['api'] == 'SYNO.Core.Package.Control') {
+            controls++;
+            running = query['method'] == 'start';
+          }
           if (query['method'] == 'logout') data.clear();
           handler.resolve(Response(
               requestOptions: r, data: {'success': true, 'data': data}));
@@ -155,6 +188,36 @@ void main() {
       await tester.binding.handlePopRoute();
       await settle();
       await tap('我的');
+      await tap('套件管理');
+      checkTheme('Sample Server');
+      await tester.tap(find.text('已停止').first);
+      await settle();
+      expect(find.text('Sample Server'), findsNothing);
+      await tap('Read Only');
+      expect(find.text('此套件未声明可启停，仅可查看'), findsOneWidget);
+      expect(find.text('启动套件'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await settle();
+      await tap('已安装');
+      await tester.enterText(find.byType(TextField).last, 'sample');
+      await settle();
+      expect(find.text('Read Only'), findsNothing);
+      await tap('Sample Server');
+      await tap('停止套件');
+      await tap('取消');
+      expect(controls, 0);
+      await tap('Sample Server');
+      await tap('停止套件');
+      await tap('停止');
+      expect(controls, 1);
+      expect(find.text('套件已停止'), findsOneWidget);
+      await tap('Sample Server');
+      await tap('启动套件');
+      await tap('启动');
+      expect(controls, 2);
+      expect(find.text('套件已启动'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle();
       for (final (entry, title) in [
         ('关于', '集成的群晖服务'),
         ('通知设置', '下载完成与失败'),
