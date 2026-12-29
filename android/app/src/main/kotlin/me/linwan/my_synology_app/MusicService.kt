@@ -119,7 +119,23 @@ class MusicService : Service() {
             update(request.first, request.second)
         } else if (running === this) {
             intent?.action?.let { command(it) }
-        } else stopSelf()
+        } else {
+            // Flutter can cancel the update after startForegroundService was issued.
+            if (Build.VERSION.SDK_INT >= 26 && intent?.action == null) {
+                try {
+                    val notification = Notification.Builder(this, CHANNEL)
+                        .setSmallIcon(R.drawable.ic_nas_status)
+                        .setContentTitle("Audio Station")
+                        .setOnlyAlertOnce(true)
+                        .build()
+                    startForeground(ID, notification)
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } catch (_: RuntimeException) {
+                    // The OS may have revoked permission to enter the foreground.
+                }
+            }
+            stopSelf(startId)
+        }
         return START_NOT_STICKY
     }
 

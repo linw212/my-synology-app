@@ -1,11 +1,18 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/synology_api.dart';
+import '../crypto/crypto_service.dart';
 import '../file/repositories/file_repository.dart';
 import '../utils/session_error_helper.dart';
 import 'config.dart';
+import 'catalog.dart';
+import 'artwork.dart';
+import 'online_metadata.dart';
+import 'video_station.dart';
 import 'scan.dart';
+part 'local_profile.dart';
 
 List<CinemaItem> episodes(Iterable<CinemaItem> all, CinemaItem item) {
   if (item.episode == null) return [item];
@@ -21,16 +28,343 @@ List<CinemaItem> episodes(Iterable<CinemaItem> all, CinemaItem item) {
     });
 }
 
+typedef VideoResume = ({
+  VideoLibrary lib,
+  VideoRow row,
+  CinemaItem media,
+  int root
+});
+
 class CinemaCubit extends Cubit<int> {
   CinemaCubit(
       this.api, this.server, this._sid, String user, this.prefs, this.expired,
-      {CinemaConfig? config})
-      : scanner = CinemaScanner(api, server, _sid, user),
+      {CinemaConfig? config,
+      VideoStation? station,
+      OnlineMetadataClient? onlineMetadata})
+      : station = station ?? api.videoStation(server, _sid),
+        onlineMetadata = onlineMetadata ?? OnlineMetadataClient(),
+        scanner = CinemaScanner(api, server, _sid, user),
         scope = jsonEncode([server, user]),
         super(0) {
     base = prefs.getString('cinema.base.$scope') ?? '/MySynology/Cinema';
     _config = config ?? CinemaConfig(api, server, _sid, base);
   }
+  final VideoStation station;
+  final OnlineMetadataClient onlineMetadata;
+  final artwork = StationArtwork();
+  final _profiles = <String, _ProfileData>{};
+  List<VideoLibrary> videoLibraries = const [];
+  VideoAccess videoAccess = VideoAccess.idle;
+  bool videoTranscodeSupported = false;
+  bool videoRendererAllowed = false;
+  bool videoCastSupported = false;
+  List<VideoRow> videoCollections = const [];
+  int _videoGeneration = 0;
+
+  bool get syncRemoteProgress =>
+      prefs.getBool('cinema.syncRemote.$scope') ?? false;
+  void setSyncRemoteProgress(bool value) {
+    prefs.setBool('cinema.syncRemote.$scope', value);
+    _notify();
+  }
+
+  Future<String?> loadTmdbKey() async {
+    try {
+      final value =
+          await CryptoService.storage.read(key: 'cinema_tmdb_key_$scope');
+      return (value != null && value.trim().isNotEmpty) ? value.trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveTmdbKey(String? key) async {
+    final storageKey = 'cinema_tmdb_key_$scope';
+    final trimmed = key?.trim() ?? '';
+    try {
+      if (trimmed.isEmpty) {
+        await CryptoService.storage.delete(key: storageKey);
+      } else {
+        await CryptoService.storage.write(key: storageKey, value: trimmed);
+      }
+    } catch (_) {
+      throw StateError('Secure storage unavailable');
+    }
+  }
+
+  Future<void> discoverVideo() async {
+    if (isClosed) return;
+    _recent.clear();
+    artwork.clear();
+    final ticket = ++_videoGeneration;
+    bool stale() => isClosed || ticket != _videoGeneration;
+    videoAccess = VideoAccess.loading;
+    videoLibraries = const [];
+    videoTranscodeSupported = false;
+    videoRendererAllowed = false;
+    videoCastSupported = false;
+    videoCollections = const [];
+    _notify();
+    try {
+      final supported = await station.supports('Library');
+      if (stale()) return;
+      if (!supported) {
+        videoAccess = VideoAccess.unavailable;
+      } else {
+        final rows = await station.libraries();
+        if (stale()) return;
+        videoLibraries = VideoLibrary.visible(rows);
+        videoAccess = VideoAccess.ready;
+        _notify();
+        await _discoverVideoExtras(ticket);
+        if (stale()) return;
+        await restoreVideo();
+      }
+    } catch (e) {
+      if (stale()) return;
+      _check(e);
+      videoAccess = SynologyErrorHelper.isPermissionDenied(e)
+          ? VideoAccess.denied
+          : VideoAccess.failed;
+    }
+    _notify();
+  }
+
+  Future<void> _discoverVideoExtras(int ticket) async {
+    bool stale() => isClosed || ticket != _videoGeneration;
+    try {
+      final info = await station.info();
+      if (stale()) return;
+      videoTranscodeSupported = info['support_transcode'] == true;
+      final privilege = info['privilege'];
+      videoRendererAllowed = privilege is Map && privilege['renderer'] == true;
+    } catch (_) {}
+    if (stale()) return;
+    try {
+      videoCastSupported = await station.supports('ControllerDevice');
+    } catch (_) {}
+    if (stale()) return;
+    try {
+      if (await station.supports('Collection')) {
+        final rows = await station.collections();
+        if (!stale()) videoCollections = rows;
+      }
+    } catch (_) {}
+    if (!stale()) _notify();
+  }
+
+  Future<List<VideoRow>> castDevices() async {
+    if (isClosed || !videoRendererAllowed || !videoCastSupported) {
+      throw const VideoStationError('ControllerDevice unavailable');
+    }
+    try {
+      final rows = await station.castDevices();
+      if (isClosed) throw const VideoStationError('expired');
+      return rows;
+    } catch (e) {
+      _check(e);
+      rethrow;
+    }
+  }
+
+  final _recent = <String, VideoResume>{};
+  int _restoreTicket = 0;
+  List<VideoResume> get videoResume {
+    final sorted = _recent.values.toList()
+      ..sort((a, b) => watched(b.media).compareTo(watched(a.media)));
+    final seen = <(VideoLibrary, int)>{};
+    return sorted
+        .where((v) =>
+            seen.add((v.lib, v.root)) &&
+            fraction(v.media) > 0 &&
+            fraction(v.media) < .99)
+        .toList();
+  }
+
+  // Recover existing versioned keys without persisting titles or NAS paths.
+  Future<void> restoreVideo() async {
+    final ticket = ++_restoreTicket;
+    final generation = _videoGeneration;
+    bool stale() =>
+        isClosed || ticket != _restoreTicket || generation != _videoGeneration;
+    final prefix = 'cinema.$scope.time.["vs:';
+    bool resumable(String key) {
+      if (!key.startsWith(prefix) || prefs.get(key) is! int) return false;
+      final suffix = key.substring('cinema.$scope.time.'.length);
+      final position = prefs.get('cinema.$scope.position.$suffix');
+      final duration = prefs.get('cinema.$scope.duration.$suffix');
+      return position is int &&
+          duration is int &&
+          position > 0 &&
+          duration > 0 &&
+          position / duration < .99;
+    }
+
+    final keys = prefs.getKeys().where(resumable).toList()
+      ..sort((a, b) => prefs.getInt(b)!.compareTo(prefs.getInt(a)!));
+    final restored = <String, VideoResume>{};
+    for (final key in keys.take(12)) {
+      if (stale()) return;
+      try {
+        final parts =
+            jsonDecode(key.substring('cinema.$scope.time.'.length)) as List;
+        final lib = videoLibraries
+            .where((l) => parts[0] == 'vs:${l.kind.type}:${l.id}')
+            .firstOrNull;
+        if (lib == null || lib.kind == VideoKind.recording) continue;
+        final kind = lib.kind == VideoKind.show ? VideoKind.episode : lib.kind;
+        final id = int.tryParse(parts[1].toString().split(':').last);
+        if (id == null || parts[1] != '${kind.type}:$id') continue;
+        final row = await videoRequest(lib, (vs) => vs.detail(kind, id));
+        if (stale()) return;
+        if (row['id'].toString() != '$id' ||
+            row['library_id'].toString() != '${lib.id}') {
+          continue;
+        }
+        final root = kind == VideoKind.episode
+            ? int.tryParse('${row['tvshow_id']}')
+            : id;
+        if (root == null) continue;
+        for (final file in VideoStation.files(row)) {
+          final media = videoItem(lib, kind, row, file);
+          if (_key(media, 'time') == key) {
+            restored[key] = (lib: lib, row: row, media: media, root: root);
+          }
+        }
+      } catch (e) {
+        if (stale() || SynologyErrorHelper.isSessionExpired(e)) return;
+        // A removed file or malformed legacy entry must not block other titles.
+      }
+    }
+    if (stale()) return;
+    _recent
+      ..clear()
+      ..addAll(restored);
+    _notify();
+  }
+
+  Future<Uint8List?> stationCover(VideoLibrary lib, VideoRow row) {
+    final id = row['id'] as int;
+    bool stale() => isClosed || !videoLibraries.contains(lib);
+    if (stale() || row['library_id'].toString() != lib.id.toString()) {
+      return Future.value();
+    }
+    return artwork.get(lib.kind, id, () async {
+      if (stale() || row['library_id'].toString() != lib.id.toString()) {
+        return null;
+      }
+      try {
+        final image = await videoRequest(lib, (vs) => vs.poster(lib.kind, id));
+        if (image.isNotEmpty && !isStationPlaceholder(image)) return image;
+      } catch (e) {
+        if (SynologyErrorHelper.isSessionExpired(e) ||
+            SynologyErrorHelper.isPermissionDenied(e)) {
+          rethrow;
+        }
+      }
+      if (stale() ||
+          !(lib.kind == VideoKind.movie || lib.kind == VideoKind.show)) {
+        return null;
+      }
+      var files = VideoStation.files(row);
+      if (files.isEmpty && lib.kind == VideoKind.show) {
+        final episodes = await videoRequest(lib, (vs) => vs.episodes(id));
+        files = episodes
+            .where((e) =>
+                e['tvshow_id'].toString() == '$id' &&
+                e['library_id'].toString() == '${lib.id}')
+            .expand(VideoStation.files)
+            .take(1)
+            .toList();
+      }
+      final path = files.firstOrNull?['path'];
+      if (path is! String || stale()) return null;
+      try {
+        final poster = await scanner.sidecarPoster(path, stale);
+        if (poster == null || stale()) return null;
+        return await scanner.read(poster, 8388608);
+      } catch (e) {
+        if (!stale()) _check(e);
+        rethrow;
+      }
+    });
+  }
+
+  Future<T> videoRequest<T>(
+      VideoLibrary library, Future<T> Function(VideoStation) call) async {
+    bool stale() => isClosed || !videoLibraries.contains(library);
+    if (stale()) throw const VideoStationError('expired library');
+    try {
+      final result = await call(station);
+      if (stale()) throw const VideoStationError('expired library');
+      return result;
+    } catch (e) {
+      if (!stale()) _check(e);
+      rethrow;
+    }
+  }
+
+  Future<bool> videoAllowed(
+      VideoLibrary lib, VideoKind kind, int id, int file) async {
+    try {
+      final libraries = VideoLibrary.visible(await station.libraries());
+      if (isClosed || !libraries.any((l) => l.key == lib.key)) return false;
+      final detail = await station.detail(kind, id);
+      return !isClosed &&
+          int.tryParse('${detail['library_id']}') == lib.id &&
+          VideoStation.files(detail).any((f) => f['id'] == file);
+    } catch (e) {
+      _check(e);
+      return false;
+    }
+  }
+
+  Future<T> _trackRequest<T>(Future<T> Function() request) async {
+    if (isClosed) throw const VideoStationError('expired');
+    try {
+      final result = await request();
+      if (isClosed) throw const VideoStationError('expired');
+      return result;
+    } catch (e) {
+      _check(e);
+      rethrow;
+    }
+  }
+
+  Future<Map<int, String>> subtitleOptions(int file) async {
+    final rows = await _trackRequest(() => station.subtitles(file));
+    final options = <int, String>{};
+    for (final row in rows) {
+      final id = int.tryParse('${row['id']}');
+      if (id == null) continue;
+      final label = [row['lang'], row['title'], row['format']]
+          .whereType<String>()
+          .map((v) => v.trim())
+          .where((v) => v.isNotEmpty)
+          .toSet()
+          .join(' · ');
+      options[id] = '#${options.length + 1}  $label'.trim();
+    }
+    return options;
+  }
+
+  Future<Uint8List> subtitleData(int file, int track) =>
+      _trackRequest(() => station.subtitle(file, track));
+
+  Future<VideoStream> openVideo(int file,
+      {VideoQuality quality = VideoQuality.raw}) async {
+    if (isClosed) throw const VideoStationError('expired');
+    try {
+      final stream = await station.open(file, quality: quality);
+      if (!isClosed) return stream;
+      await stream.close();
+      throw const VideoStationError('expired');
+    } catch (e) {
+      _check(e);
+      rethrow;
+    }
+  }
+
   final SynologyApi api;
   final String server, _sid, scope;
   final SharedPreferences prefs;
@@ -39,10 +373,19 @@ class CinemaCubit extends Cubit<int> {
   late CinemaConfig _config;
   late String base;
   List<CinemaSource> sources = [];
+  List<CinemaSource> _missing = [];
+  Iterable<CinemaSource> get managedSources =>
+      manager ? sources.followedBy(_missing) : sources;
   final items = <CinemaItem>[];
   bool manager = false, busy = false, saving = false;
   int directories = 0, errors = 0, skipped = 0, _generation = 0;
   String? notice;
+  bool get autoNext => prefs.getBool('cinema.autoNext.$scope') ?? true;
+  void setAutoNext(bool value) {
+    prefs.setBool('cinema.autoNext.$scope', value);
+    _notify();
+  }
+
   void _notify() {
     if (!isClosed) emit(state + 1);
   }
@@ -80,6 +423,15 @@ class CinemaCubit extends Cubit<int> {
   }
 
   Future<List<String>> folders(String? parent) async {
+    try {
+      return await _folders(parent);
+    } catch (e) {
+      _check(e);
+      rethrow;
+    }
+  }
+
+  Future<List<String>> _folders(String? parent) async {
     final repo = FileRepository(api);
     final results = <String>{};
     int offset = 0;
@@ -110,9 +462,11 @@ class CinemaCubit extends Cubit<int> {
       final list = await _config.load();
       if (isClosed ||
           !list.any((s) =>
+              !s.missing &&
               s.id == e.source &&
               s.library == e.library &&
-              e.path.startsWith('${s.path}/'))) {
+              e.path.startsWith('${s.path}/') &&
+              (s.recursive || e.path.lastIndexOf('/') == s.path.length))) {
         return false;
       }
       final parent = e.path.substring(0, e.path.lastIndexOf('/'));
@@ -141,6 +495,15 @@ class CinemaCubit extends Cubit<int> {
     _generation++;
     busy = false;
     if (hide) {
+      _recent.clear();
+      artwork.clear();
+      _videoGeneration++;
+      videoLibraries = const [];
+      videoAccess = VideoAccess.idle;
+      videoTranscodeSupported = false;
+      videoRendererAllowed = false;
+      videoCastSupported = false;
+      videoCollections = const [];
       items.clear();
       sources = [];
       manager = false;
@@ -200,6 +563,7 @@ class CinemaCubit extends Cubit<int> {
     busy = true;
     manager = false;
     sources = [];
+    _missing = [];
     items.clear();
     directories = errors = skipped = 0;
     notice = null;
@@ -215,7 +579,9 @@ class CinemaCubit extends Cubit<int> {
       }
       final loaded = await _config.load();
       if (cancelled()) return;
-      sources = List.of(loaded)..sort((a, b) => a.order.compareTo(b.order));
+      _missing = loaded.where((s) => s.missing).toList();
+      sources = loaded.where((s) => !s.missing).toList()
+        ..sort((a, b) => a.order.compareTo(b.order));
       _notify();
       final active = {for (final s in sources) '${s.library}/${s.id}'};
       for (final old in previous) {

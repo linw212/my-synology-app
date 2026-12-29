@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../models/login_history.dart';
 import '../../api/nas_address.dart';
 import '../../api/nas_connection.dart';
+import '../../api/synology_api.dart';
 import '../models/login_result.dart';
 import '../models/user.dart';
 import '../repositories/auth_repository.dart';
@@ -72,7 +73,14 @@ class AuthInitial extends AuthState {
 }
 
 class AuthLoading extends AuthState {
-  const AuthLoading();
+  final String? username;
+  final String? target;
+  final bool restoring;
+  const AuthLoading({
+    this.username,
+    this.target,
+    this.restoring = false,
+  });
 }
 
 class Authenticated extends AuthState {
@@ -111,17 +119,36 @@ class AuthRequiresOtp extends AuthState {
 
 class AuthError extends AuthState {
   final String message;
-  const AuthError({required this.message});
+  final bool canRetryRestore;
+  const AuthError({required this.message, this.canRetryRestore = false});
 }
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepository _repository;
   Future<LoginResult?>? _refresh;
 
+  // 退出时先停止接受新任务，再等已经开始的存储操作完成。
+  final _jobs = <Future<void>>{};
+  bool _exiting = false;
+
+  void _track<E extends AuthEvent>(
+      Future<void> Function(E, Emitter<AuthState>) handler) {
+    on<E>((event, emit) async {
+      if (_exiting) return;
+      final job = handler(event, emit);
+      _jobs.add(job);
+      try {
+        await job;
+      } finally {
+        _jobs.remove(job);
+      }
+    });
+  }
+
   AuthBloc(this._repository) : super(const AuthInitial()) {
-    on<AuthResumed>(_onResumed);
-    on<AuthStarted>(_onStarted);
-    on<AuthLoginRequested>((event, emit) => _login(
+    _track<AuthResumed>(_onResumed);
+    _track<AuthStarted>(_onStarted);
+    _track<AuthLoginRequested>((event, emit) => _login(
           emit,
           () => _repository.login(
             server: event.server,
@@ -133,16 +160,22 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
             rememberPassword: event.rememberPassword,
           ),
           rememberPassword: event.rememberPassword,
+          username: event.username.trim(),
+          target: _displayTarget(event.displayServer ?? event.server),
         ));
-    on<AuthHistoryRequested>((event, emit) => _login(
+    _track<AuthHistoryRequested>((event, emit) => _login(
           emit,
           () => _repository.loginFromHistory(event.history, discover: true),
           rememberPassword: true,
+          username: event.history.username.trim(),
+          target: _displayTarget(event.history.server),
         ));
-    on<AuthOtpVerified>(_onOtpVerified);
+    _track<AuthOtpVerified>(_onOtpVerified);
     on<AuthOtpCancelled>((event, emit) {
       final challenge = state;
-      if (challenge is! AuthRequiresOtp || challenge.verifying) return;
+      if (_exiting || challenge is! AuthRequiresOtp || challenge.verifying) {
+        return;
+      }
       _repository.cancelOtp();
       final previous = _repository.currentUser;
       emit(previous == null
@@ -150,23 +183,39 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           : Authenticated(user: previous));
     });
     on<AuthLogoutRequested>(_onLogoutRequested);
-    on<AuthRefreshSession>(_onRefreshSession);
+    _track<AuthRefreshSession>(_onRefreshSession);
   }
 
   Future<void> _onStarted(AuthStarted event, Emitter<AuthState> emit) async {
+    if (state is! AuthInitial && state is! AuthError) return;
+    if (_jobs.isNotEmpty) return;
+    if (state is AuthError) {
+      final preview = await _repository.peekSavedSession();
+      if (_exiting) return;
+      emit(AuthLoading(
+        username: preview?.username,
+        target: preview?.target,
+        restoring: true,
+      ));
+    }
     try {
-      final signedIn = await _repository.isAuthenticated();
-      emit(signedIn
-          ? Authenticated(user: _repository.currentUser!)
-          : const Unauthenticated());
+      final result = await _repository.restoreSession();
+      if (_exiting) return;
+      emit(result == null
+          ? const Unauthenticated()
+          : _loginState(result, rememberPassword: true));
     } catch (e) {
-      emit(_restoreError(e));
+      if (_exiting) return;
+      emit(_restoreError(e, canRetryRestore: isTransientNetworkError(e)));
     }
   }
 
-  AuthError _restoreError(Object error) {
+  AuthError _restoreError(Object error, {bool canRetryRestore = false}) {
     final hint = SynologyErrorHelper.message(error);
-    return AuthError(message: hint.contains('重新登录') ? hint : '$hint。请重新登录');
+    return AuthError(
+      message: canRetryRestore || hint.contains('重新登录') ? hint : '$hint。请重新登录',
+      canRetryRestore: canRetryRestore,
+    );
   }
 
   bool _checking = false;
@@ -176,13 +225,34 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     _checking = true;
     try {
       await _repository.verifySession();
+    } on SessionExpiredException {
+      if (emit.isDone || state != active || _refresh != null) return;
+      final pending = _repository.refreshSession();
+      _refresh = pending;
+      try {
+        final result = await pending;
+        if (emit.isDone || state != active) return;
+        emit(result == null
+            ? _restoreError(const SessionExpiredException())
+            : _loginState(result, rememberPassword: true));
+      } catch (err) {
+        if (emit.isDone || state != active) return;
+        if (!isTransientNetworkError(err)) {
+          emit(_restoreError(err));
+        }
+      } finally {
+        if (identical(_refresh, pending)) _refresh = null;
+      }
     } catch (e) {
       if (emit.isDone || state != active || _refresh != null) return;
+      if (isTransientNetworkError(e)) return;
       emit(const AuthLoading());
       try {
         await _repository.discardSession();
+        if (_exiting) return;
         emit(_restoreError(e));
       } catch (_) {
+        if (_exiting) return;
         emit(const AuthError(message: '无法清除本地会话，请检查安全存储'));
       }
     } finally {
@@ -206,19 +276,33 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     return '登录失败，请检查本地安全存储和 NAS 设置';
   }
 
+  static String _displayTarget(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return '';
+    final quick = NasAddress.quickId(text);
+    if (quick != null) return quick;
+    final uri = Uri.tryParse(text);
+    if (uri != null && uri.host.isNotEmpty) return uri.host;
+    return text;
+  }
+
   Future<void> _login(
     Emitter<AuthState> emit,
     Future<LoginResult> Function() request, {
     required bool rememberPassword,
+    String? username,
+    String? target,
   }) async {
     if (state is AuthLoading || state is AuthRequiresOtp) return;
-    emit(const AuthLoading());
+    emit(AuthLoading(username: username, target: target));
     try {
       await _refresh;
+      if (_exiting) return;
       final result = await request();
+      if (_exiting) return;
       emit(_loginState(result, rememberPassword: rememberPassword));
     } catch (e) {
-      emit(AuthError(message: _message(e)));
+      if (!_exiting) emit(AuthError(message: _message(e)));
     }
   }
 
@@ -234,7 +318,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _onOtpVerified(
       AuthOtpVerified event, Emitter<AuthState> emit) async {
     final challenge = state;
-    if (challenge is! AuthRequiresOtp || challenge.verifying) return;
+    if (_exiting || challenge is! AuthRequiresOtp || challenge.verifying) {
+      return;
+    }
     emit(challenge.withStatus(verifying: true));
     try {
       final user = await _repository.verifyOtp(
@@ -242,37 +328,49 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         otp: event.otp,
         trustDevice: event.trustDevice,
       );
-      emit(Authenticated(user: user));
+      if (!_exiting) emit(Authenticated(user: user));
     } catch (e) {
-      emit(challenge.withStatus(error: _message(e)));
+      if (!_exiting) emit(challenge.withStatus(error: _message(e)));
     }
   }
 
   Future<void> _onLogoutRequested(
       AuthLogoutRequested event, Emitter<AuthState> emit) async {
+    if (_exiting) return;
+    _exiting = true;
     emit(const AuthLoading());
     try {
-      // 等待正在写入的刷新结果，避免退出后又恢复会话。
-      await _refresh;
+      _repository.cancelRequests();
+      // 网络任务失败不能阻止本地退出。任务自身负责处理其错误。
+      await Future.wait(_jobs.map((job) => job.catchError((Object _) {})));
       await _repository.logout();
       emit(const Unauthenticated());
     } catch (_) {
       emit(const AuthError(message: '无法清除本地会话，请检查安全存储'));
+    } finally {
+      _exiting = false;
     }
   }
 
   Future<void> _onRefreshSession(
       AuthRefreshSession event, Emitter<AuthState> emit) async {
     if (state is! Authenticated || _refresh != null || _checking) return;
-    _refresh = _repository.refreshSession().catchError((_) => null);
+    final pending = _repository.refreshSession();
+    _refresh = pending;
     try {
-      final result = await _refresh;
+      final result = await pending;
       if (state is! Authenticated) return;
       emit(result == null
           ? const Unauthenticated()
           : _loginState(result, rememberPassword: true));
+    } catch (error) {
+      if (state is! Authenticated) return;
+      if (isTransientNetworkError(error)) return;
+      emit(error is CredentialRejected
+          ? _restoreError(error)
+          : const Unauthenticated());
     } finally {
-      _refresh = null;
+      if (identical(_refresh, pending)) _refresh = null;
     }
   }
 }

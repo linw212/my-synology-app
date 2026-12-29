@@ -1,3 +1,5 @@
+import '../cinema/video_station.dart';
+import '../docker/docker_repository.dart';
 import '../packages/package_repository.dart';
 import '../music/audio_station.dart';
 import '../utils/session_error_helper.dart';
@@ -20,6 +22,7 @@ part 'synology_download_api.dart';
 abstract class _SynologyApiBase {
   final Dio _dio;
   final Map<String, String> _authPaths = {};
+  final Map<String, int> _authVersions = {};
   Future<String> prepareConnection(String source,
       {bool discover = true}) async {
     final id = NasAddress.quickId(source);
@@ -27,7 +30,9 @@ abstract class _SynologyApiBase {
     final target =
         id == null ? _normalizeServer(source) : await connection.resolve(id);
     if (id != null || discover) {
-      _authPaths[target] = await connection.discover(target);
+      final info = await connection.discoverAuth(target);
+      _authPaths[target] = info.path;
+      _authVersions[target] = info.maxVersion;
     }
     return target;
   }
@@ -47,9 +52,25 @@ class SynologyApi extends _SynologyApiBase
         _SynologyFileApiMixin,
         _SynologyDownloadApiMixin {
   SynologyApi(super.dio);
+  String? authPathFor(String server) => _authPaths[_normalizeServer(server)];
+  int? authVersionFor(String server) => _authVersions[_normalizeServer(server)];
+  void restoreAuthMeta(String server, {String? path, int? version}) {
+    final base = _normalizeServer(server);
+    if (path == 'entry.cgi' || path == 'auth.cgi') {
+      _authPaths[base] = path!;
+    }
+    if (version != null && version >= 1) {
+      _authVersions[base] = version;
+    }
+  }
+
   Dio get cinemaTransport => _dio;
+  DockerRepository docker(String server, String sid) =>
+      DockerRepository(_dio, _normalizeServer(server), sid);
   PackageRepository packages(String server, String sid) =>
       PackageRepository(_dio, _normalizeServer(server), sid);
+  VideoStation videoStation(String server, String sid) =>
+      VideoStation(_dio, _normalizeServer(server), sid);
   AudioStation audioStation(String server, String sid) =>
       AudioStation(_dio, _normalizeServer(server), sid);
   void setTimeout(int seconds) {

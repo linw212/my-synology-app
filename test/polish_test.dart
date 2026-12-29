@@ -104,15 +104,21 @@ void main() {
     expect(find.text('硬盘最高温度'), findsOneWidget);
     expect(find.text('37 °C'), findsOneWidget);
     expect(find.text('DSM '), findsNothing);
+    final scroll = find.ancestor(
+        of: find.text('硬盘最高温度'), matching: find.byType(Scrollable));
+    expect(scroll, findsWidgets);
+    expect(find.descendant(of: scroll, matching: find.byType(GlassLens)),
+        findsNothing);
     expect(
-        tester
-            .widgetList<GlassLens>(find.byType(GlassLens))
-            .where((e) => !e.sampleBackdrop),
-        isNotEmpty);
-    await tap('我的');
+        find.descendant(
+            of: find.byType(GlassDock), matching: find.byType(GlassLens)),
+        findsOneWidget);
+    await tap('设置');
     await tap('存储管理');
     expect(find.textContaining('7.67 TB'), findsOneWidget);
     expect(find.text('硬盘状态'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle();
     await tester.binding.handlePopRoute();
     await settle();
     await tap('图库');

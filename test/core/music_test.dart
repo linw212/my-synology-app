@@ -94,6 +94,13 @@ void main() {
     expect(library.state.more, isFalse);
   });
 
+  test('冷启动封面和曲库共享一次能力发现', () async {
+    info['SYNO.AudioStation.Cover'] = {'path': 'entry.cgi', 'maxVersion': 3};
+    await Future.wait<dynamic>([station.cover('a'), library.load()]);
+    expect(requests.where((r) => r.path.endsWith('query.cgi')), hasLength(1));
+    expect(requests.where((r) => r.path.endsWith('entry.cgi')), hasLength(1));
+  });
+
   test('同一账号同时加载相同封面只请求一次，失败允许重试', () async {
     info['SYNO.AudioStation.Cover'] = {'path': 'entry.cgi', 'maxVersion': 3};
     await library.load();
@@ -182,7 +189,7 @@ void main() {
     expect(requests.last.data, containsPair('offset', '0'));
   });
 
-  Future<void> openLibrary(WidgetTester tester) async {
+  Future<void> openLibrary(WidgetTester tester, {bool home = false}) async {
     final music = MusicCubit(station);
     addTearDown(music.close);
     await tester.pumpWidget(MaterialApp(
@@ -192,7 +199,51 @@ void main() {
     ], child: const MusicPage())));
     await tester.runAsync(() => library.load());
     await tester.pumpAndSettle();
+    if (!home) {
+      await tester.tap(find.byTooltip('音乐库'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部歌曲'));
+      await tester.pumpAndSettle();
+    }
   }
+
+  testWidgets('队列浮层期间外部停止，关闭浮层后返回曲库', (tester) async {
+    info.remove('SYNO.AudioStation.Stream');
+    await openLibrary(tester);
+    final context = tester.element(find.byType(MusicPage));
+    final music = context.read<MusicCubit>();
+    await music.play(library.state.items, 0);
+    nowPlaying(context);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('播放队列'));
+    await tester.pumpAndSettle();
+    music.stop();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(MusicPage), findsOneWidget);
+  });
+
+  testWidgets('曲库标题按当前分类和搜索结果计数', (tester) async {
+    result = ok({
+      'songs': [
+        {'id': 1, 'title': '晨光', 'album': 'Sea', 'artist': 'Alice'},
+        {'id': 2, 'title': '晚霞', 'album': 'Sea', 'artist': 'Alice'},
+        {'id': 3, 'title': '日出', 'album': 'Sky', 'artist': 'Alice'},
+      ]
+    });
+    await openLibrary(tester);
+    expect(find.text('已载入的歌曲 · 3'), findsOneWidget);
+    await tester.tap(find.text('专辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('已载入的专辑 · 2'), findsOneWidget);
+    await tester.tap(find.text('艺人'));
+    await tester.pumpAndSettle();
+    expect(find.text('已载入的艺人 · 1'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Sea');
+    await tester.pumpAndSettle();
+    expect(find.text('匹配的艺人 · 1'), findsOneWidget);
+  });
 
   testWidgets('按已载入专辑和艺人浏览，同名专辑分开，缺失标签有回退', (tester) async {
     result = ok({
@@ -223,10 +274,26 @@ void main() {
     expect(find.text('晨光'), findsNothing);
   });
 
+  testWidgets('音乐底栏切换栏目并保留曲库筛选', (tester) async {
+    await openLibrary(tester);
+    await tester.enterText(find.byType(TextField), 'alice');
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('定时停止'), findsOneWidget);
+    await tester.tap(find.byTooltip('音乐首页'));
+    await tester.pumpAndSettle();
+    expect(find.text('漫游'), findsOneWidget);
+    await tester.tap(find.byTooltip('音乐库'));
+    await tester.pumpAndSettle();
+    expect(find.text('alice'), findsOneWidget);
+    expect(find.text('晚霞'), findsNothing);
+  });
+
   testWidgets('长按曲目可操作队列、收藏和本机歌单', (tester) async {
     await openLibrary(tester);
-    expect(find.text('我的收藏'), findsOneWidget);
-    expect(find.text('本机歌单'), findsOneWidget);
+    expect(find.text('晨光'), findsOneWidget);
     Future<void> tap(String label) async {
       final target = find.text(label).last;
       await tester.ensureVisible(target);
@@ -244,7 +311,9 @@ void main() {
     expect(find.text('下一首播放'), findsOneWidget);
     expect(find.text('加入队尾'), findsOneWidget);
     await tap('收藏');
-    await tap('我的收藏');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap('收藏');
     expect(find.text('晨光'), findsOneWidget);
     expect(find.text('晚霞'), findsNothing);
     await menu();
@@ -255,7 +324,7 @@ void main() {
     await tap('创建');
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tap('本机歌单');
+    await tap('歌单');
     await tap('Drive');
     expect(find.text('晨光'), findsOneWidget);
     await menu();
@@ -276,12 +345,12 @@ void main() {
       tester.view.resetDevicePixelRatio();
       tester.platformDispatcher.clearTextScaleFactorTestValue();
     });
-    await openLibrary(tester);
+    await openLibrary(tester, home: true);
     final music = tester.element(find.byType(MusicPage)).read<MusicCubit>();
     music.shelf.remember(library.state.items.first);
     await tester.pumpAndSettle();
-    expect(find.text('继续听'), findsOneWidget);
-    await tester.tap(find.text('最近播放'));
+    await tester.ensureVisible(find.byTooltip('查看最近播放'));
+    await tester.tap(find.byTooltip('查看最近播放'));
     await tester.pumpAndSettle();
     await tester.longPress(find.text('晨光'));
     await tester.pumpAndSettle();
@@ -291,7 +360,7 @@ void main() {
     expect(find.text('暂无歌曲'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('继续听'), findsNothing);
+    expect(find.byTooltip('查看最近播放'), findsNothing);
   });
 
   testWidgets('曲库按艺术家和专辑筛选，空结果可清除', (tester) async {

@@ -3,17 +3,108 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../utils/session_error_helper.dart';
 import 'package_repository.dart';
+import 'package_catalog.dart';
 
 class PackageState {
   final PackageList? list;
   final bool loading;
   final String? error, notice, operating;
+  final CatalogSnapshot? catalog;
+  final bool catalogLoading;
+  final String? catalogError;
+  final DateTime? catalogUpdatedAt, listUpdatedAt;
   const PackageState(
       {this.list,
+      this.catalog,
+      this.catalogLoading = false,
+      this.catalogError,
+      this.catalogUpdatedAt,
+      this.listUpdatedAt,
       this.loading = false,
       this.error,
       this.notice,
       this.operating});
+
+  int get updateCount => error == null && list?.complete == true
+      ? list?.items.where((item) => item.dsmUpgrade).length ?? 0
+      : 0;
+
+  CatalogEntry? entryFor(NasPackage item) {
+    final entry = catalog?.find(item.id);
+    return item.sourceId.isEmpty || item.sourceId == entry?.sourceId
+        ? entry
+        : null;
+  }
+
+  String versionFor(NasPackage item) {
+    if (error != null) return '';
+    if (comparePackageVersion(item.offeredVersion, item.version) == true) {
+      return item.offeredVersion;
+    }
+    final candidate = entryFor(item)?.version ?? '';
+    return comparePackageVersion(candidate, item.version) == true
+        ? candidate
+        : '';
+  }
+
+  UpdateEvidence evidence(NasPackage item) {
+    if (error != null) return UpdateEvidence.unknown;
+    return assessUpdate(
+        dsmUpgrade: item.dsmUpgrade,
+        newer: versionFor(item).isNotEmpty
+            ? true
+            : comparePackageVersion(
+                entryFor(item)?.version ?? item.offeredVersion, item.version));
+  }
+
+  PackageList? _project(PackageList? installed, CatalogSnapshot? snapshot) {
+    if (installed == null) return null;
+    final evidence = PackageState(catalog: snapshot);
+    return PackageList(
+        List.unmodifiable(installed.items
+            .map((item) => item.withUpdateVersion(evidence.versionFor(item)))),
+        installed.control,
+        complete: installed.complete);
+  }
+
+  PackageState _installed(
+          {PackageList? list,
+          bool loading = false,
+          String? notice,
+          String? error,
+          String? operating}) =>
+      PackageState(
+          list: list == null || identical(list, this.list)
+              ? this.list
+              : _project(list, catalog),
+          loading: loading,
+          notice: notice,
+          error: error,
+          operating: operating,
+          listUpdatedAt: list == null || identical(list, this.list)
+              ? listUpdatedAt
+              : DateTime.now(),
+          catalog: catalog,
+          catalogError: catalogError,
+          catalogLoading: catalogLoading,
+          catalogUpdatedAt: catalogUpdatedAt);
+
+  PackageState _directory(
+          {CatalogSnapshot? snapshot,
+          bool fetching = false,
+          String? failure}) =>
+      PackageState(
+          list: fetching ? list : _project(list, snapshot),
+          loading: loading,
+          notice: notice,
+          error: error,
+          operating: operating,
+          listUpdatedAt: listUpdatedAt,
+          catalog: fetching ? catalog : snapshot,
+          catalogLoading: fetching,
+          catalogError: failure,
+          catalogUpdatedAt:
+              snapshot == null ? catalogUpdatedAt : DateTime.now());
 
   bool get busy => loading || operating != null;
   bool canChange(NasPackage item) =>
@@ -37,6 +128,7 @@ class PackageRecord {
 class PackageCubit extends Cubit<PackageState> {
   PackageCubit(this._repository, this._expired,
       {this.interval = const Duration(seconds: 1),
+      this.onChanged,
       SharedPreferences? prefs,
       String? server,
       String? user})
@@ -83,7 +175,7 @@ class PackageCubit extends Cubit<PackageState> {
     if (isClosed || state.list?.find(id) == null) return;
     if (!_stars.remove(id)) _stars.add(id);
     _save();
-    emit(PackageState(
+    emit(state._installed(
         list: state.list,
         loading: state.loading,
         notice: state.notice,
@@ -91,24 +183,44 @@ class PackageCubit extends Cubit<PackageState> {
         operating: state.operating));
   }
 
-  Future<void> checkUpdates() async {
-    if (isClosed || state.busy || state.list == null) return;
-    final previous = state;
-    emit(PackageState(list: previous.list, loading: true));
+  Future<void> loadCatalog() async {
+    if (isClosed || state.catalogLoading) return;
+    await _readCatalog();
+  }
+
+  // A catalog failure is local unless the whole DSM session expired.
+  Future<bool> _readCatalog() async {
+    emit(state._directory(fetching: true));
     try {
-      final catalog = await _repository.catalog();
-      if (isClosed) return;
-      if (catalog == null) {
-        emit(PackageState(
-            list: previous.list,
-            error: previous.error,
-            notice: '当前 DSM 未提供兼容的套件目录'));
-        return;
+      final catalog = await _repository.readCatalog();
+      if (isClosed) return false;
+      emit(state._directory(
+          snapshot: catalog,
+          failure: catalog == null ? '当前 DSM 未提供兼容的套件目录' : null));
+    } catch (e) {
+      if (isClosed) return false;
+      final message = SynologyErrorHelper.message(e);
+      emit(state._directory(failure: message));
+      if (SynologyErrorHelper.isSessionExpired(e)) {
+        _failed(e);
+        return false;
       }
-      final refreshed =
-          await _repository.list(discover: true, catalog: catalog);
+    }
+    return !isClosed;
+  }
+
+  Future<void> checkUpdates() async {
+    if (isClosed || state.busy || state.catalogLoading || state.list == null) {
+      return;
+    }
+    emit(state._installed(loading: true, error: state.error));
+    if (!await _readCatalog() || isClosed) return;
+    try {
+      final refreshed = await _repository.list(discover: true);
       if (!isClosed) {
-        emit(PackageState(list: refreshed, notice: '已核对套件目录，更新请以 DSM 为准'));
+        emit(state._installed(
+            list: refreshed,
+            notice: state.catalogError ?? '已核对套件目录，更新请以 DSM 为准'));
       }
     } catch (e) {
       _failed(e);
@@ -117,14 +229,15 @@ class PackageCubit extends Cubit<PackageState> {
 
   final PackageRepository _repository;
   final void Function() _expired;
+  final void Function(String packageId)? onChanged;
   final Duration interval;
 
   Future<void> load() async {
     if (isClosed || state.busy) return;
-    emit(PackageState(list: state.list, loading: true));
+    emit(state._installed(loading: true, error: state.error));
     try {
       final list = await _repository.list(discover: true);
-      if (!isClosed) emit(PackageState(list: list));
+      if (!isClosed) emit(state._installed(list: list));
     } catch (e) {
       _failed(e);
     }
@@ -137,7 +250,7 @@ class PackageCubit extends Cubit<PackageState> {
         submitted && !expired && !SynologyErrorHelper.isPermissionDenied(error)
             ? '操作结果尚未确认，请刷新查看，勿重复操作'
             : SynologyErrorHelper.message(error);
-    emit(PackageState(list: state.list, error: message));
+    emit(state._installed(list: state.list, error: message));
     if (expired) _expired();
   }
 
@@ -148,7 +261,7 @@ class PackageCubit extends Cubit<PackageState> {
       return;
     }
     final action = restart ? 'restart' : selected.action!;
-    emit(PackageState(list: state.list, operating: selected.name));
+    emit(state._installed(list: state.list, operating: selected.id));
     bool submitted = false, stopped = false;
     try {
       for (final method in restart ? ['stop', 'start'] : [action]) {
@@ -159,9 +272,10 @@ class PackageCubit extends Cubit<PackageState> {
         if (!before.control ||
             current == null ||
             current.action != method ||
+            current.sourceId != selected.sourceId ||
             current.version != selected.version ||
             current.name != selected.name) {
-          emit(PackageState(
+          emit(state._installed(
               list: before,
               notice: stopped ? null : '套件状态已变化，请重新查看',
               error: stopped ? '套件已停止，启动条件已改变，请刷新确认' : null));
@@ -178,8 +292,9 @@ class PackageCubit extends Cubit<PackageState> {
           final after = await _repository.list();
           if (isClosed) return;
           final item = after.find(selected.id);
-          emit(PackageState(list: after, operating: selected.name));
+          emit(state._installed(list: after, operating: selected.id));
           if (item != null &&
+              item.sourceId == selected.sourceId &&
               item.name == selected.name &&
               item.version == selected.version &&
               item.status == goal) {
@@ -189,11 +304,12 @@ class PackageCubit extends Cubit<PackageState> {
           }
         }
         if (!confirmed) {
-          emit(PackageState(list: state.list, error: '操作结果尚未确认，请刷新查看，勿重复操作'));
+          emit(state._installed(
+              list: state.list, error: '操作结果尚未确认，请刷新查看，勿重复操作'));
           return;
         }
       }
-      emit(PackageState(
+      emit(state._installed(
           list: state.list,
           notice: restart
               ? '套件已重启'
@@ -204,6 +320,8 @@ class PackageCubit extends Cubit<PackageState> {
       _failed(e, submitted: submitted);
     } finally {
       if (!isClosed) {
+        // Restart may have stopped the service before the start preflight failed.
+        if (submitted || stopped) onChanged?.call(selected.id);
         final message = state.error ?? state.notice;
         if (message != null) {
           _history.insert(

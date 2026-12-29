@@ -3,13 +3,14 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_synology_app/core/api/json_transformer.dart';
 import 'package:my_synology_app/core/api/nas_address.dart';
 import 'package:my_synology_app/core/api/nas_connection.dart';
-import 'package:my_synology_app/core/api/nas_transport.dart';
+import 'package:my_synology_app/core/api/nas_transport_io.dart';
 import 'package:my_synology_app/core/api/synology_api.dart';
 import 'package:my_synology_app/core/auth/repositories/auth_repository.dart';
 import 'package:my_synology_app/core/auth/repositories/login_history_repository.dart';
@@ -25,7 +26,7 @@ void main() {
     final cert = '${dir.path}/cert.pem';
     try {
       await File('${dir.path}/server.ext').writeAsString(
-          'subjectAltName=DNS:nas.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n');
+          'subjectAltName=DNS:nas.test,DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n');
       for (final args in [
         'req -x509 -newkey rsa:2048 -nodes -days 1 -keyout ca.key -out ca.pem -subj /CN=TestCA -addext basicConstraints=critical,CA:TRUE',
         'req -new -newkey rsa:2048 -nodes -keyout key.pem -out server.csr -subj /CN=nas.test',
@@ -124,5 +125,17 @@ void main() {
       '/webapi/query.cgi',
       '/webapi/entry.cgi'
     ]);
+    final remote = Uri.parse('https://localhost:${server.port}');
+    final local = remote.replace(host: '127.0.0.1');
+    final socket = await connectNasSocket(remote, '127.0.0.2', fallback: true);
+    final digest = sha256.convert(socket.peerCertificate!.der).toString();
+    socket.destroy();
+    final pinned = await connectNasSocket(local, local.host, pin: digest);
+    pinned.destroy();
+    for (final address in [local, remote]) {
+      await expectLater(connectNasSocket(address, local.host, pin: '00' * 32),
+          throwsA(isA<HandshakeException>()));
+    }
+    expect(seen, hasLength(5));
   });
 }

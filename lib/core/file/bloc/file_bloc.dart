@@ -282,7 +282,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
   List<PathEntry> _breadcrumbs = [];
   String _sortBy = 'name';
   String _sortDirection = 'asc';
-  bool _paging = false;
+  int? _pagingGeneration;
   int _generation = 0;
   bool _grid = false;
   String _name = '';
@@ -296,6 +296,8 @@ class FileBloc extends Bloc<FileEvent, FileState> {
   }
 
   static const int _pageSize = 50;
+  // Restore enough rows for the saved scroll offset when returning to a parent.
+  final _loadedCounts = <String, int>{};
 
   FileBloc({
     this.onActivity,
@@ -404,7 +406,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
           folderPath: path,
           sortBy: _sortBy,
           sortDirection: _sortDirection,
-          limit: _pageSize);
+          limit: _loadedCounts[path] ?? _pageSize);
       if (generation != _generation) return;
       emit(FileListLoaded(
           files: result.items,
@@ -427,6 +429,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
 
   Future<void> _onChangeSort(
       FileChangeSort event, Emitter<FileState> emit) async {
+    _loadedCounts.clear();
     _sortBy = event.sortBy;
     _sortDirection = event.direction;
     if (_currentPath == null) return; // 共享文件夹列表不排序
@@ -438,9 +441,9 @@ class FileBloc extends Bloc<FileEvent, FileState> {
     final current = state;
     if (current is! FileListLoaded || !current.hasMore) return;
 
-    if (_paging) return;
-    _paging = true;
     final generation = _generation;
+    if (_pagingGeneration == generation) return;
+    _pagingGeneration = generation;
     try {
       final result = await _repository.listFiles(
           server: _server,
@@ -452,6 +455,8 @@ class FileBloc extends Bloc<FileEvent, FileState> {
           limit: _pageSize);
       final latest = state;
       if (generation != _generation || latest is! FileListLoaded) return;
+      _loadedCounts[current.currentPath] =
+          current.files.length + result.items.length;
       emit(latest.copyWith(
           files: [...latest.files, ...result.items],
           total: result.total,
@@ -463,7 +468,7 @@ class FileBloc extends Bloc<FileEvent, FileState> {
             : FileError('加载下一页失败。${SynologyErrorHelper.message(e)}'));
       }
     } finally {
-      _paging = false;
+      if (_pagingGeneration == generation) _pagingGeneration = null;
     }
   }
 

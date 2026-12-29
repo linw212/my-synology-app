@@ -468,3 +468,6 @@ cython_debug/
 .openidea/
 *.iml
 markdown_output/
+
+# Local Alma thread notes
+/.alma/

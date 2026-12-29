@@ -1,0 +1,37 @@
+{
+  "valid": {
+    "success": true,
+    "data": {
+      "packages": [
+        {
+          "id": "Demo",
+          "name": "示例套件",
+          "version": "2.1-9",
+          "additional": {
+            "status": {
+              "status": "running"
+            },
+            "startable": true,
+            "ctl_stop": "yes",
+            "maintainer": "Example"
+          }
+        }
+      ]
+    }
+  },
+  "duplicate": {
+    "success": true,
+    "data": {
+      "packages": [
+        {
+          "id": "Demo",
+          "version": "2.1-9"
+        },
+        {
+          "id": "Demo",
+          "version": "2.1-10"
+        }
+      ]
+    }
+  }
+}

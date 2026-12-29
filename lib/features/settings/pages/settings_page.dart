@@ -1,4 +1,5 @@
 import '../../cinema/page.dart';
+import '../../management_navigation.dart';
 import '../../packages/pages/packages_page.dart';
 import '../../dashboard/pages/dashboard_page.dart';
 import '../../../shared/widgets/glass.dart';
@@ -15,6 +16,8 @@ import 'about_page.dart';
 import 'app_options.dart';
 import '../../../core/settings/preferences.dart';
 import '../../performance/pages/performance_page.dart';
+
+part 'account_drawer.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -49,8 +52,10 @@ class SettingsPage extends StatelessWidget {
               _MenuItemData(CupertinoIcons.film_fill, context.tr('影视库管理'),
                   description: context.tr('共享目录与媒体扫描'),
                   onTap: (context) => openCinema(context, manage: true)),
-              _MenuItemData(CupertinoIcons.cube_box_fill, context.tr('套件管理'),
-                  description: context.tr('已安装套件与运行状态'), onTap: openPackages),
+              _MenuItemData(CupertinoIcons.cube_box_fill, context.tr('套件中心'),
+                  description: context.tr('套件目录与运行状态'), onTap: openPackages),
+              _MenuItemData(Icons.layers_rounded, 'Docker',
+                  description: context.tr('容器、项目与资源用量'), onTap: openDocker),
               _MenuItemData(CupertinoIcons.wifi, context.tr('网络设置'),
                   description: context.tr('流量与网络接口'),
                   onTap: (ctx) => openPerformance(ctx, 'network')),
@@ -76,7 +81,7 @@ class SettingsPage extends StatelessWidget {
               _MenuItemData(
                 CupertinoIcons.info_circle_fill,
                 context.tr('关于'),
-                description: context.tr('版本 1.3.0'),
+                description: AboutPage.versionLabel(context),
                 onTap: _openAboutPage,
               ),
             ],
@@ -107,7 +112,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  void _options(BuildContext context, bool notifications) {
+  static void _options(BuildContext context, bool notifications) {
     Navigator.push(
         context,
         MaterialPageRoute(
@@ -134,7 +139,7 @@ class SettingsPage extends StatelessWidget {
   }
 
   /// 切换账号：进入历史账号页面，点击其他账号即可登录
-  void _showSwitchAccount(BuildContext context) {
+  static void _showSwitchAccount(BuildContext context) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -146,7 +151,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  void _openAboutPage(BuildContext context) {
+  static void _openAboutPage(BuildContext context) {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const AboutPage()),
@@ -166,7 +171,7 @@ class SettingsPage extends StatelessWidget {
   }
 
   Widget _buildPageTitle(BuildContext context) {
-    return GlassHeading(context.tr('我的'));
+    return GlassHeading(context.tr('我的'), leading: const BackButton());
   }
 
   Widget _buildUserCard(BuildContext context) {
@@ -281,7 +286,7 @@ class SettingsPage extends StatelessWidget {
     return const Color(0xff007aff);
   }
 
-  void _showLogoutDialog(BuildContext context) {
+  static void _showLogoutDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (context) => GlassAlert(
@@ -307,7 +312,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  void _showThemeDialog(BuildContext context) {
+  static void _showThemeDialog(BuildContext context) {
     final bloc = context.read<ThemeBloc>();
     showModalBottomSheet(
         context: context,

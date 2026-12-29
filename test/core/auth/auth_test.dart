@@ -203,6 +203,96 @@ void main() {
     expect(repo.sessionId, 'new-sid');
   });
 
+  for (final scenario in ['启动成功', '启动OTP', '启动失败', '刷新断网']) {
+    test('退出优先：$scenario 迟到响应不得恢复或保留会话', () async {
+      await repo.login(server: 'nas.example', username: 'a', password: 'local');
+      final cold = scenario != '刷新断网';
+      final started = Completer<void>(), finish = Completer<void>();
+      final transport = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (o, h) async {
+          if (o.method == 'GET') {
+            h.resolve(Response(requestOptions: o, data: {
+              'success': true,
+              'data': {
+                'SYNO.API.Auth': {'path': 'entry.cgi', 'maxVersion': 7}
+              }
+            }));
+            return;
+          }
+          final method = o.data['method'];
+          void reject(int code) => h.resolve(Response(requestOptions: o, data: {
+                'success': false,
+                'error': {'code': code}
+              }));
+          if (method == 'info' && cold) return reject(119);
+          if (method == 'login' && o.data['account'] == 'a') {
+            started.complete();
+            await finish.future;
+            if (!cold) {
+              h.reject(DioException(
+                  requestOptions: o, type: DioExceptionType.connectionError));
+              return;
+            }
+            if (scenario == '启动OTP') return reject(403);
+            if (scenario == '启动失败') return reject(400);
+          }
+          if (method == 'logout') {
+            h.reject(DioException(
+                requestOptions: o, type: DioExceptionType.receiveTimeout));
+            return;
+          }
+          h.resolve(Response(requestOptions: o, data: {
+            'success': true,
+            'data': {'sid': 'new'}
+          }));
+        }));
+      final api2 = SynologyApi(transport);
+      final r = AuthRepository(api2, prefs);
+      final b = AuthBloc(r);
+      addTearDown(b.close);
+      final states = <AuthState>[];
+      b.stream.listen(states.add);
+      b.add(const AuthStarted());
+      if (!cold) {
+        await b.stream.firstWhere((s) => s is Authenticated);
+        b.add(const AuthRefreshSession());
+      }
+      await started.future;
+      states.clear();
+      b
+        ..add(const AuthLogoutRequested())
+        ..add(const AuthLogoutRequested());
+      await b.stream.firstWhere((s) => s is AuthLoading);
+      final result = b.stream.firstWhere((s) => s is! AuthLoading);
+      finish.complete();
+      expect(await result, isA<Unauthenticated>());
+      await pumpEventQueue();
+      expect(states.where((s) => s is! AuthLoading), [isA<Unauthenticated>()]);
+      expect(r.sessionId, isNull);
+      expect(r.currentUser, isNull);
+      expect(await r.hasSavedSession(), isFalse);
+      expect(await AuthRepository(api2, prefs).isAuthenticated(), isFalse);
+      final history = (await histories.getHistory()).single;
+      b.add(AuthHistoryRequested(history.copyWith(username: 'b')));
+      expect(await b.stream.firstWhere((s) => s is! AuthLoading),
+          isA<Authenticated>());
+      expect(r.currentUser!.username, 'b');
+    });
+  }
+
+  test('退出时安全存储删除失败必须提示并清除内存', () async {
+    await repo.login(server: 'nas.example', username: 'a', password: 'local');
+    FlutterSecureStorage.setMockInitialValues(
+        Map.unmodifiable(await CryptoService.storage.readAll()));
+    final bloc = AuthBloc(repo);
+    addTearDown(bloc.close);
+    bloc.add(const AuthLogoutRequested());
+    final state = await bloc.stream.firstWhere((s) => s is! AuthLoading);
+    expect(state, isA<AuthError>());
+    expect((state as AuthError).message, contains('安全存储'));
+    expect(repo.sessionId, isNull);
+  });
+
   test('刷新并发去重，退出登录后不会恢复刚刷新的会话', () async {
     await repo.login(server: 'host.example', username: 'a', password: 'secret');
     final bloc = AuthBloc(repo);
@@ -313,8 +403,11 @@ void main() {
   });
 
   for (final code in [106, 107, 119]) {
-    test('启动检查拒绝旧会话 $code，保留历史且不会自动发送密码', () async {
+    test('启动检查旧会话 $code：无记住密码时拒绝且不发送密码', () async {
       await repo.login(server: 'nas.example', username: 'a', password: 'local');
+      await histories.editServer(
+          (await histories.getHistory()).single, 'https://nas.example:5001');
+      await histories.clearHistory();
       response = {
         'success': false,
         'error': {'code': code}
@@ -325,36 +418,293 @@ void main() {
       final result = await bloc.stream.first;
       expect(result, isA<AuthError>());
       expect((result as AuthError).message, contains('重新登录'));
+      expect(result.canRetryRestore, isFalse);
       expect(repo.sessionId, isNull);
       expect(await AuthRepository(api, prefs).isAuthenticated(), isFalse);
-      expect((await histories.getHistory()).single.username, 'a');
       expect(requests, hasLength(2));
       expect(requests.last.data.containsKey('passwd'), isFalse);
-      expect(
-          requests.last.uri.hasQuery &&
-              !WebProxyHelper.isProxyUri(requests.last.uri),
-          isFalse);
       expect(requests.last.followRedirects, isFalse);
     });
+
+    test('启动检查旧会话 $code：有记住密码时静默刷新恢复登录', () async {
+      await repo.login(server: 'nas.example', username: 'a', password: 'local');
+      var expiredOnce = true;
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            requests.add(options);
+            final method = options.data is Map ? options.data['method'] : null;
+            if (method == 'info' && expiredOnce) {
+              expiredOnce = false;
+              handler.resolve(Response(requestOptions: options, data: {
+                'success': false,
+                'error': {'code': code}
+              }));
+              return;
+            }
+            handler.resolve(Response(requestOptions: options, data: {
+              'success': true,
+              'data': {'sid': 'session-refreshed'}
+            }));
+          },
+        ));
+      final freshApi = SynologyApi(dio);
+      final freshRepo = AuthRepository(freshApi, prefs);
+      final bloc = AuthBloc(freshRepo);
+      addTearDown(bloc.close);
+      bloc.add(const AuthStarted());
+      expect(await bloc.stream.first, isA<Authenticated>());
+      expect(freshRepo.sessionId, 'session-refreshed');
+      expect(requests.last.data['passwd'], 'local');
+    });
   }
-  test('启动仅受限时不退出，回到前台会话过期后清除旧登录', () async {
-    await repo.login(server: 'nas.example', username: 'a', password: 'local');
+
+  test('启动静默刷新需 OTP 或密码失效时清除旧会话并正确跳转', () async {
+    await repo.login(server: 'nas.example', username: 'a', password: 'old');
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        final method = options.data is Map ? options.data['method'] : null;
+        if (method == 'info') {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': false,
+            'error': {'code': 119}
+          }));
+          return;
+        }
+        handler.resolve(Response(requestOptions: options, data: response));
+      }));
     response = {
       'success': false,
-      'error': {'code': 105}
+      'error': {
+        'code': 403,
+        'errors': {'token': 'otp-tok'}
+      }
     };
-    final bloc = AuthBloc(repo);
+    final otpBloc = AuthBloc(AuthRepository(SynologyApi(dio), prefs));
+    addTearDown(otpBloc.close);
+    otpBloc.add(const AuthStarted());
+    expect(await otpBloc.stream.first, isA<AuthRequiresOtp>());
+    expect(await AuthRepository(SynologyApi(dio), prefs).hasSavedSession(),
+        isFalse);
+
+    response = {
+      'success': true,
+      'data': {'sid': 'session-2'}
+    };
+    await repo.login(server: 'nas.example', username: 'a', password: 'wrong');
+    response = {
+      'success': false,
+      'error': {'code': 400}
+    };
+    final rejBloc = AuthBloc(AuthRepository(SynologyApi(dio), prefs));
+    addTearDown(rejBloc.close);
+    rejBloc.add(const AuthStarted());
+    final state = await rejBloc.stream.first;
+    expect(state, isA<AuthError>());
+    expect((state as AuthError).canRetryRestore, isFalse);
+    expect(await AuthRepository(SynologyApi(dio), prefs).hasSavedSession(),
+        isFalse);
+    expect((await histories.getHistory()).single.username, 'a');
+  });
+
+  test('启动遇到瞬时断网时保留本地会话，网络恢复后重试即可进入', () async {
+    await repo.login(server: 'nas.example', username: 'a', password: 'local');
+    var offline = true;
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        requests.add(options);
+        if (offline) {
+          handler.reject(DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+            error: 'Network unreachable',
+          ));
+          return;
+        }
+        handler.resolve(Response(requestOptions: options, data: {
+          'success': true,
+          'data': {'model': 'DS'}
+        }));
+      }));
+    final netRepo = AuthRepository(SynologyApi(dio), prefs);
+    final bloc = AuthBloc(netRepo);
+    addTearDown(bloc.close);
+    bloc.add(const AuthStarted());
+    final err =
+        await bloc.stream.firstWhere((s) => s is AuthError) as AuthError;
+    expect(err.canRetryRestore, isTrue);
+    expect(await netRepo.hasSavedSession(), isTrue);
+    expect(requests.where((r) => r.data['method'] == 'login'), hasLength(1));
+
+    offline = false;
+    bloc.add(const AuthStarted());
+    await bloc.stream.firstWhere((s) => s is Authenticated);
+    expect(netRepo.sessionId, 'session-1');
+  });
+
+  test('DSM 7 认证路径与 v6 版本持久化后，冷启动静默刷新复用', () async {
+    final seen = <RequestOptions>[];
+    var expireCheck = false;
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        seen.add(options);
+        final target = WebProxyHelper.isProxyUri(options.uri)
+            ? Uri.parse(options.uri.queryParameters['url']!)
+            : options.uri;
+        if (target.path.endsWith('query.cgi')) {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': true,
+            'data': {
+              'SYNO.API.Auth': {'path': 'entry.cgi', 'maxVersion': 7}
+            }
+          }));
+          return;
+        }
+        final method = options.data is Map ? options.data['method'] : null;
+        if (method == 'info' && expireCheck) {
+          expireCheck = false;
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': false,
+            'error': {'code': 119}
+          }));
+          return;
+        }
+        handler.resolve(Response(requestOptions: options, data: {
+          'success': true,
+          'data': {'sid': method == 'login' ? 'sid-${seen.length}' : 'ok'}
+        }));
+      }));
+    final v6Repo = AuthRepository(SynologyApi(dio), prefs);
+    await v6Repo.login(
+      server: 'https://dsm7.example:5001',
+      username: 'a',
+      password: 'pw',
+      discover: true,
+    );
+    final firstLoginTarget = WebProxyHelper.isProxyUri(seen.last.uri)
+        ? Uri.parse(seen.last.uri.queryParameters['url']!)
+        : seen.last.uri;
+    expect(firstLoginTarget.path, '/webapi/entry.cgi');
+    expect(seen.last.data['version'], '6');
+
+    expireCheck = true;
+    final coldRepo = AuthRepository(SynologyApi(dio), prefs);
+    expect(await coldRepo.isAuthenticated(), isTrue);
+    final refreshLogin = seen.last;
+    final refreshTarget = WebProxyHelper.isProxyUri(refreshLogin.uri)
+        ? Uri.parse(refreshLogin.uri.queryParameters['url']!)
+        : refreshLogin.uri;
+    expect(refreshTarget.path, '/webapi/entry.cgi');
+    expect(refreshLogin.data['method'], 'login');
+    expect(refreshLogin.data['version'], '6');
+  });
+
+  test('启动仅受限时不退出，前台断网不踢出，过期可自动刷新或无密码退出', () async {
+    await repo.login(server: 'nas.example', username: 'a', password: 'local');
+    var mode = '105';
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        requests.add(options);
+        if (mode == 'offline') {
+          handler.reject(DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+            error: 'Connection closed before full header',
+          ));
+          return;
+        }
+        if (mode == 'cert') {
+          handler.reject(DioException(
+            requestOptions: options,
+            type: DioExceptionType.badCertificate,
+            error: 'CERTIFICATE_VERIFY_FAILED',
+          ));
+          return;
+        }
+        final method = options.data is Map ? options.data['method'] : null;
+        if (mode == '401' || mode == '105') {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': false,
+            'error': {'code': int.parse(mode)}
+          }));
+          return;
+        }
+        if (mode == 'refresh' && method == 'info') {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': false,
+            'error': {'code': 119}
+          }));
+          return;
+        }
+        if (mode == 'expire-no-pwd') {
+          handler.resolve(Response(requestOptions: options, data: {
+            'success': false,
+            'error': {'code': 119}
+          }));
+          return;
+        }
+        handler.resolve(Response(requestOptions: options, data: {
+          'success': true,
+          'data': {'sid': 'sid-after-resume'}
+        }));
+      }));
+    final r = AuthRepository(SynologyApi(dio), prefs);
+    final bloc = AuthBloc(r);
     addTearDown(bloc.close);
     bloc.add(const AuthStarted());
     expect(await bloc.stream.first, isA<Authenticated>());
-    response = {
-      'success': false,
-      'error': {'code': 119}
-    };
+
+    mode = '401';
     bloc.add(const AuthResumed());
-    await bloc.stream.firstWhere((state) => state is AuthError);
-    expect(repo.sessionId, isNull);
-    expect(await AuthRepository(api, prefs).isAuthenticated(), isFalse);
-    expect(requests, hasLength(3));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(bloc.state, isA<Authenticated>());
+
+    mode = 'offline';
+    bloc.add(const AuthResumed());
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    expect(bloc.state, isA<Authenticated>());
+    expect(await r.hasSavedSession(), isTrue);
+
+    mode = 'refresh';
+    bloc.add(const AuthResumed());
+    await bloc.stream.firstWhere((s) => s is Authenticated);
+    expect(r.sessionId, 'sid-after-resume');
+
+    await histories.clearHistory();
+    mode = 'expire-no-pwd';
+    bloc.add(const AuthResumed());
+    await bloc.stream.firstWhere((s) => s is AuthError);
+    expect(r.sessionId, isNull);
+    expect(await r.hasSavedSession(), isFalse);
+  });
+
+  test('回到前台遇到证书异常时清除会话并退出', () async {
+    await repo.login(server: 'nas.example', username: 'a', password: 'local');
+    var certFail = false;
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        if (certFail) {
+          handler.reject(DioException(
+            requestOptions: options,
+            type: DioExceptionType.badCertificate,
+            error: 'CERTIFICATE_VERIFY_FAILED',
+          ));
+          return;
+        }
+        handler.resolve(Response(requestOptions: options, data: {
+          'success': true,
+          'data': {'sid': 'ok'}
+        }));
+      }));
+    final r = AuthRepository(SynologyApi(dio), prefs);
+    final bloc = AuthBloc(r);
+    addTearDown(bloc.close);
+    bloc.add(const AuthStarted());
+    await bloc.stream.firstWhere((s) => s is Authenticated);
+    certFail = true;
+    bloc.add(const AuthResumed());
+    await bloc.stream.firstWhere((s) => s is AuthError);
+    expect(r.sessionId, isNull);
+    expect(await r.hasSavedSession(), isFalse);
   });
 }

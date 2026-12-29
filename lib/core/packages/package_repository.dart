@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import '../api/nas_connection.dart';
+import '../api/management_capabilities.dart';
+import 'package_catalog.dart';
 import '../utils/session_error_helper.dart';
 
 enum PackageStatus {
@@ -17,7 +19,9 @@ enum PackageStatus {
 class NasPackage {
   final String id, name, version, publisher, description;
   final String location, updateVersion;
-  final bool hasUpdate;
+  final bool dsmUpgrade;
+  final String offeredVersion, sourceId, releaseNotes;
+  bool get hasUpdate => dsmUpgrade || updateVersion.isNotEmpty;
   final List<String> dependencies;
   final Uint8List? icon;
   final PackageStatus status;
@@ -34,47 +38,15 @@ class NasPackage {
       this.dependencies,
       this.icon,
       this.updateVersion,
-      this.hasUpdate);
-
-  static final _identifier = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$');
-  static bool enabledFlag(Object? flag) =>
-      flag == true || flag == 'true' || flag == 1;
-  static Uint8List? _icon(Object? value) {
-    if (value is! String || value.length > 350000) return null;
-    final match =
-        RegExp(r'^data:image/(?:png|jpeg|webp);base64,').firstMatch(value);
-    if (match == null) return null;
-    try {
-      return base64Decode(value.substring(match.end));
-    } on FormatException {
-      return null;
-    }
-  }
-
-  static bool _newer(String candidate, String installed) {
-    // Compare the release first. The dash suffix is a DSM build number.
-    final numeric =
-        RegExp(r'^([0-9]{1,10}(?:\.[0-9]{1,10}){0,7})(?:-([0-9]{1,10}))?$');
-    final next = numeric.firstMatch(candidate);
-    final current = numeric.firstMatch(installed);
-    if (next == null || current == null) return false;
-    List<int> parts(RegExpMatch match) =>
-        match[1]!.split('.').map(int.parse).toList();
-    final a = parts(next), b = parts(current);
-    for (int i = 0; i < a.length || i < b.length; i++) {
-      final difference = (i < a.length ? a[i] : 0) - (i < b.length ? b[i] : 0);
-      if (difference != 0) return difference > 0;
-    }
-    if (next[2] != null && current[2] != null) {
-      return int.parse(next[2]!) > int.parse(current[2]!);
-    }
-    return false;
-  }
+      this.dsmUpgrade,
+      this.offeredVersion,
+      this.sourceId,
+      this.releaseNotes);
 
   static NasPackage? parse(Object? raw, {String? candidate}) {
     if (raw is! Map) return null;
     final id = raw['id'];
-    if (id is! String || !_identifier.hasMatch(id)) return null;
+    if (id is! String || !packageIdentifier.hasMatch(id)) return null;
     final extra = raw['additional'];
     Object? field(String key) => (extra is Map ? extra[key] : null) ?? raw[key];
     String clean(Object? value) {
@@ -97,7 +69,7 @@ class NasPackage {
     for (final dep
         in deps is List ? deps : clean(deps).split(RegExp(r'[:;,\s]+'))) {
       final name = clean(dep is Map ? dep['id'] ?? dep['name'] : dep);
-      if (_identifier.hasMatch(name)) names.add(name);
+      if (packageIdentifier.hasMatch(name)) names.add(name);
     }
     final ops = field('available_operation');
     final available = enabledFlag(field('has_update')) ||
@@ -106,9 +78,9 @@ class NasPackage {
         ops == 'upgrade';
     final offered = text('update_version');
     final version = text('version');
-    final newer = _newer(offered, version)
+    final newer = comparePackageVersion(offered, version) == true
         ? offered
-        : candidate != null && _newer(candidate, version)
+        : candidate != null && comparePackageVersion(candidate, version) == true
             ? candidate
             : '';
     final value = field('status');
@@ -124,23 +96,54 @@ class NasPackage {
       _ => PackageStatus.unknown
     };
 
-    final stop = field('stoppable');
+    final stop = info('stoppable');
+    // A package may still expose legacy startable=true while forbidding control.
+    final controls = [
+      raw['ctl_stop'],
+      if (extra is Map) extra['ctl_stop'],
+      if (installed is Map) installed['ctl_stop']
+    ].whereType<Object>();
     final canControl = enabledFlag(field('startable')) &&
+        controls.every(
+            (value) => enabledFlag(value) || value == 'yes' || value == '1') &&
         (status != PackageStatus.running || stop == null || enabledFlag(stop));
     return NasPackage._(
         id,
         text('name').isEmpty ? id : text('name'),
         text('version'),
         text('maintainer').isEmpty ? text('distributor') : text('maintainer'),
-        text('description'),
+        packageText(field('description')),
         status,
         canControl,
         location,
         List.unmodifiable(names),
-        _icon(field('icon')),
+        packageIcon(field('icon')),
         newer,
-        available || newer.isNotEmpty);
+        available,
+        offered,
+        text('source_id'),
+        packageText(field('release_notes')));
   }
+
+  // Keep the legacy list projection aligned with independent catalog refreshes.
+  NasPackage withUpdateVersion(String value) => value == updateVersion
+      ? this
+      : NasPackage._(
+          id,
+          name,
+          version,
+          publisher,
+          description,
+          status,
+          startable,
+          location,
+          dependencies,
+          icon,
+          value,
+          dsmUpgrade,
+          offeredVersion,
+          sourceId,
+          releaseNotes);
 
   bool matches(String query) => [id, name, publisher]
       .any((value) => value.toLowerCase().contains(query.trim().toLowerCase()));
@@ -158,7 +161,8 @@ class NasPackage {
 class PackageList {
   final List<NasPackage> items;
   final bool control;
-  const PackageList(this.items, this.control);
+  final bool complete;
+  const PackageList(this.items, this.control, {this.complete = true});
   NasPackage? find(String id) =>
       items.where((item) => item.id == id).firstOrNull;
 }
@@ -189,16 +193,6 @@ class PackageRepository {
     throw Exception('code: $code');
   }
 
-  static int? _compatible(dynamic spec, int cap) {
-    if (spec is! Map || spec['path'] != 'entry.cgi') return null;
-    final min = int.tryParse('${spec["minVersion"] ?? 1}');
-    final max = int.tryParse('${spec["maxVersion"]}');
-    if (min == null || max == null || min < 1 || min > cap || max < min) {
-      return null;
-    }
-    return max.clamp(min, cap);
-  }
-
   Future<void> _discover() async {
     final response = await _dio.get('$_server/webapi/query.cgi',
         queryParameters: {
@@ -211,11 +205,11 @@ class PackageRepository {
         cancelToken: _cancel);
     final info = _data(response.data);
     if (info is! Map) throw const FormatException();
-    _version = _compatible(info[_list], 2);
+    _version = managementCapability(info[_list], const {1, 2})?.version;
     if (_version == null) throw const NasNotice(unavailable);
-    final control = info[_control];
-    _canControl = _compatible(control, 1) != null;
-    _jsonId = _canControl && control['requestFormat'] == 'JSON';
+    final control = managementCapability(info[_control], const {1});
+    _canControl = control != null;
+    _jsonId = control?.json ?? false;
   }
 
   Future<Object?> _post(Map<String, String> fields) async {
@@ -229,7 +223,10 @@ class PackageRepository {
   }
 
   // Only query the catalog on explicit request. Never submit install actions.
-  Future<Map<String, String>?> catalog() async {
+  Future<Map<String, String>?> catalog() async =>
+      (await readCatalog())?.versions;
+
+  Future<CatalogSnapshot?> readCatalog() async {
     const name = 'SYNO.Core.Package.Server';
     final response = await _dio.get('$_server/webapi/query.cgi',
         queryParameters: {
@@ -241,7 +238,9 @@ class PackageRepository {
         options: Options(followRedirects: false),
         cancelToken: _cancel);
     final info = _data(response.data);
-    final version = _compatible(info is Map ? info[name] : null, 2);
+    final version =
+        managementCapability(info is Map ? info[name] : null, const {1, 2})
+            ?.version;
     if (version == null) return null;
     final data = await _post({
       'api': name,
@@ -250,17 +249,9 @@ class PackageRepository {
       'blforcereload': 'false',
       'blloadothers': 'false'
     });
-    if (data is! Map || data['packages'] is! List) {
-      throw const FormatException();
-    }
-    return {
-      for (final row in data['packages'] as List)
-        if (row is Map && row['id'] is String && row['version'] is String)
-          row['id'] as String: row['version'] as String
-    };
+    return CatalogSnapshot.parse(data);
   }
 
-  Map<String, String> _catalog = const {};
   Future<PackageList> list(
       {bool discover = false, Map<String, String>? catalog}) async {
     _snapshot = null;
@@ -295,10 +286,10 @@ class PackageRepository {
     }
     final raw = data['packages'] as List;
     final byId = <String, NasPackage>{};
-    final versions = catalog ?? _catalog;
+
     for (final row in raw) {
       final item = NasPackage.parse(row,
-          candidate: row is Map ? versions[row['id']] : null);
+          candidate: row is Map && catalog != null ? catalog[row['id']] : null);
       if (item == null) continue;
       if (byId.containsKey(item.id)) throw const FormatException();
       byId[item.id] = item;
@@ -306,8 +297,12 @@ class PackageRepository {
     if (raw.isNotEmpty && byId.isEmpty) throw const FormatException();
     final items = byId.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    _catalog = versions;
-    return _snapshot = PackageList(List.unmodifiable(items), _canControl);
+    final complete = raw.length == items.length &&
+        data['complete'] != false &&
+        data['has_more'] != true &&
+        (data['total'] == null || data['total'] == items.length);
+    return _snapshot =
+        PackageList(List.unmodifiable(items), _canControl, complete: complete);
   }
 
   Future<void> control(NasPackage target) async {

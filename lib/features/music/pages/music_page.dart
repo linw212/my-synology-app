@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'dart:typed_data';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../../../shared/widgets/nas_problem.dart';
 
 import 'player.dart';
 export 'player.dart';
+part 'music_space.dart';
 
 void openMusic(BuildContext context) {
   final music = context.read<MusicCubit>();
@@ -52,39 +54,85 @@ class MusicPage extends StatefulWidget {
 }
 
 class _MusicPageState extends State<MusicPage> {
+  int tab = 0;
+  void select(int index) {
+    FocusScope.of(context).unfocus();
+    if (index == 1 && tab == 1 && browsing) {
+      leaveBrowser();
+      return;
+    }
+    setState(() => tab = index);
+  }
+
+  final searchFocus = FocusNode();
   final query = TextEditingController();
   @override
   void dispose() {
+    searchFocus.dispose();
     query.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final dock = MediaQuery.viewInsetsOf(context).bottom > 0
+        ? null
+        : _MusicDock(tab, select);
+    if (tab != 1 || !browsing) {
+      return _MusicSpace(
+          tab: tab,
+          dock: dock,
+          browse: (name) {
+            setState(() {
+              tab = 1;
+              browsing = true;
+              section = name == '搜索' ? '歌曲' : name;
+              if (name == '搜索') searchFocus.requestFocus();
+              query.clear();
+            });
+          });
+    }
+    return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (done, _) {
+          if (!done) leaveBrowser();
+        },
+        child: _browser(context, dock));
+  }
+
+  bool browsing = false;
+  void leaveBrowser() {
+    FocusScope.of(context).unfocus();
+    setState(() => browsing = false);
+  }
+
+  Widget _browser(BuildContext context, Widget? dock) {
     final library = context.watch<LibraryCubit>();
     final state = library.state;
-    final music = context.read<MusicCubit>();
-    context.select<MusicCubit, int>((m) => m.shelf.revision);
     final searching = query.text.trim().isNotEmpty;
     final songs = searching
         ? state.items.where((song) => song.matches(query.text)).toList()
         : state.items;
     final grouped = _groups(songs, byArtist: section == '艺人');
-    final recent = music.shelf.recent;
+
     final error = state.error;
     return GlassScaffold(
-        appBar: GlassBar(title: const Text('Audio Station'), actions: [
-          IconButton(
-              tooltip: context.tr('刷新'),
-              onPressed: state.loading ? null : () => library.load(),
-              icon: const Icon(CupertinoIcons.arrow_clockwise))
-        ]),
-        bottomNavigationBar: _mini(context),
+        appBar: GlassBar(
+            leading: BackButton(onPressed: leaveBrowser),
+            title: Text(context.tr('音乐库')),
+            actions: [
+              IconButton(
+                  tooltip: context.tr('刷新'),
+                  onPressed: state.loading ? null : () => library.load(),
+                  icon: const Icon(CupertinoIcons.arrow_clockwise))
+            ]),
+        bottomNavigationBar: dock,
         body: SafeArea(
             top: false,
             child: RefreshIndicator.adaptive(
                 onRefresh: () => library.load(),
                 child: CustomScrollView(
+                    key: const PageStorageKey('music-library'),
                     physics: const AlwaysScrollableScrollPhysics(),
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
@@ -94,6 +142,7 @@ class _MusicPageState extends State<MusicPage> {
                           sliver: SliverMainAxisGroup(slivers: [
                             SliverList.list(children: [
                               TextField(
+                                  focusNode: searchFocus,
                                   controller: query,
                                   onChanged: (_) => setState(() {}),
                                   textInputAction: TextInputAction.search,
@@ -111,38 +160,12 @@ class _MusicPageState extends State<MusicPage> {
                                               icon: const Icon(CupertinoIcons
                                                   .xmark_circle_fill)))),
                               if (!searching) ...[
-                                if (recent.isNotEmpty) ...[
-                                  _heading(
-                                      context,
-                                      '继续听',
-                                      TextButton(
-                                          onPressed: () => _open(
-                                              context,
-                                              const _Collection('最近播放',
-                                                  recent: true)),
-                                          child: Text(context.tr('最近播放')))),
-                                  _Track(recent, 0, recent: true),
-                                ],
                                 if (songs.isNotEmpty) ...[
                                   const SizedBox(height: 16),
                                   _Albums(section == '艺人'
                                       ? _groups(songs, byArtist: false)
                                       : grouped),
                                 ],
-                                Wrap(spacing: 12, children: [
-                                  TextButton.icon(
-                                      onPressed: () => _open(
-                                          context, const _Collection('我的收藏')),
-                                      icon:
-                                          const Icon(CupertinoIcons.heart_fill),
-                                      label: Text(context.tr('我的收藏'))),
-                                  TextButton.icon(
-                                      onPressed: () =>
-                                          _open(context, const _Playlists()),
-                                      icon: const Icon(
-                                          CupertinoIcons.music_note_list),
-                                      label: Text(context.tr('本机歌单'))),
-                                ]),
                               ],
                               Wrap(spacing: 8, children: [
                                 for (final name in ['歌曲', '专辑', '艺人'])
@@ -154,8 +177,12 @@ class _MusicPageState extends State<MusicPage> {
                                           setState(() => section = name)),
                               ]),
                               _heading(
-                                  context, '已载入的歌曲', _playAll(context, songs),
-                                  count: songs.length),
+                                  context,
+                                  searching ? '匹配的$section' : '已载入的$section',
+                                  _playAll(context, songs),
+                                  count: section == '歌曲'
+                                      ? songs.length
+                                      : grouped.length),
                             ]),
                             if (section == '歌曲')
                               _tracks(songs)
@@ -228,9 +255,7 @@ String _artist(BuildContext context, Song song) =>
 Widget _line(String value, [TextStyle? style]) =>
     Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
 Widget? _mini(BuildContext context) =>
-    MediaQuery.viewInsetsOf(context).bottom > 0
-        ? null
-        : const MiniPlayer(inLibrary: true);
+    MediaQuery.viewInsetsOf(context).bottom > 0 ? null : const MiniPlayer();
 
 void _open(BuildContext context, Widget child) {
   FocusScope.of(context).unfocus();
@@ -357,7 +382,7 @@ class _Collection extends StatelessWidget {
         bottomNavigationBar: _mini(context),
         body: SafeArea(
             top: false,
-            child: CustomScrollView(slivers: [
+            child: CustomScrollView(key: PageStorageKey(name), slivers: [
               SliverToBoxAdapter(
                   child: tracks.isEmpty
                       ? Center(child: Text(context.tr('暂无歌曲')))
@@ -516,21 +541,25 @@ class _Playlists extends StatelessWidget {
         bottomNavigationBar: _mini(context),
         body: SafeArea(
             top: false,
-            child: ListView(padding: GlassLayout.page, children: [
-              ListTile(
-                  onTap: create,
-                  leading: const Icon(CupertinoIcons.plus_circle),
-                  title: Text(context.tr('新建歌单'))),
-              if (playlists.isEmpty) Center(child: Text(context.tr('暂无歌单'))),
-              for (final entry in playlists.entries)
-                ListTile(
-                    leading: const Icon(CupertinoIcons.music_note_list),
-                    title: _line(entry.key),
-                    trailing: track != null &&
-                            entry.value.any((s) => s.id == track.id)
-                        ? const Icon(CupertinoIcons.check_mark)
-                        : Text('${entry.value.length}'),
-                    onTap: () => choose(entry.key)),
-            ])));
+            child: ListView(
+                key: const PageStorageKey('music-playlists'),
+                padding: GlassLayout.page,
+                children: [
+                  ListTile(
+                      onTap: create,
+                      leading: const Icon(CupertinoIcons.plus_circle),
+                      title: Text(context.tr('新建歌单'))),
+                  if (playlists.isEmpty)
+                    Center(child: Text(context.tr('暂无歌单'))),
+                  for (final entry in playlists.entries)
+                    ListTile(
+                        leading: const Icon(CupertinoIcons.music_note_list),
+                        title: _line(entry.key),
+                        trailing: track != null &&
+                                entry.value.any((s) => s.id == track.id)
+                            ? const Icon(CupertinoIcons.check_mark)
+                            : Text('${entry.value.length}'),
+                        onTap: () => choose(entry.key)),
+                ])));
   }
 }

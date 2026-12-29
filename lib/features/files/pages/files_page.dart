@@ -76,20 +76,21 @@ class FilesPageState extends State<FilesPage> {
               // 顶部导航栏
               _buildHeader(context, state),
 
-              // 面包屑（仅文件列表模式）
-              if (state is FileListLoaded && !state.isMultiSelectMode)
-                _buildBreadcrumbs(context, state),
-
               // 搜索栏
               if ((state is! FileListLoaded || !state.isMultiSelectMode) &&
                   state is! FileSharingLinksLoaded)
                 _buildSearchBar(context),
 
+              // 面包屑（仅文件列表模式）
+              if (state is FileListLoaded && !state.isMultiSelectMode)
+                _buildBreadcrumbs(context, state),
+
+              if (state is FileSharesLoaded) _locations(context, state),
               // 工具栏
               if (state is FileSharesLoaded)
-                _buildToolbar(context, state.total, showSort: false),
-              if (state is FileListLoaded && !state.isMultiSelectMode)
                 _buildToolbar(context, state.total),
+              if (state is FileListLoaded && !state.isMultiSelectMode)
+                _buildToolbar(context, state.total, directory: state),
 
               // 内容区
               Expanded(child: _buildContent(context, state)),
@@ -151,8 +152,6 @@ class FilesPageState extends State<FilesPage> {
                     onSelected: (v) async {
                       final bloc = context.read<FileBloc>();
                       switch (v) {
-                        case 'view':
-                          bloc.add(FileToggleViewMode());
                         case 'select':
                           bloc.add(FileToggleMultiSelect());
                         case 'links':
@@ -170,14 +169,6 @@ class FilesPageState extends State<FilesPage> {
                     },
                     itemBuilder: (_) => [
                           if (state is FileListLoaded) ...[
-                            _choice(
-                                'view',
-                                state.isGridView
-                                    ? CupertinoIcons.list_bullet
-                                    : CupertinoIcons.square_grid_2x2,
-                                state.isGridView
-                                    ? (context.english ? 'List' : '列表视图')
-                                    : (context.english ? 'Grid' : '网格视图')),
                             _choice('select', CupertinoIcons.checkmark_circle,
                                 context.english ? 'Select' : '多选')
                           ],
@@ -294,57 +285,65 @@ class FilesPageState extends State<FilesPage> {
 
   // ===== Toolbar =====
 
-  Widget _buildToolbar(BuildContext context, int total,
-      {bool showSort = true}) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            context.english ? '$total items' : '共 $total 个项目',
-            style: TextStyle(
-              fontSize: 13,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (showSort)
-            Row(
-              children: [
-                _buildToolbarBtn(
-                    context, CupertinoIcons.arrow_up_arrow_down, false,
-                    onTap: () {
-                  _showSortMenu(context);
-                }),
-              ],
-            ),
-        ],
-      ),
+  Widget _locations(BuildContext context, FileSharesLoaded state) {
+    final labels = {
+      'home': context.english ? 'Personal' : '个人空间',
+      'photo': context.english ? 'Photos' : '照片',
+      'music': context.english ? 'Music' : '音乐',
+      'video': context.english ? 'Videos' : '视频',
+      'downloads': context.english ? 'Downloads' : '下载',
+    };
+    final locations = state.shares
+        .where((share) => labels.containsKey(share.name.toLowerCase()));
+    if (locations.isEmpty) return const SizedBox.shrink();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(18, 8, 10, 0),
+      child: Row(children: [
+        for (final share in locations)
+          GlassPanel(
+              radius: 22,
+              margin: const EdgeInsets.only(right: 8),
+              child: TextButton.icon(
+                icon: const Icon(CupertinoIcons.folder, size: 18),
+                label: Text(labels[share.name.toLowerCase()]!),
+                onPressed: () => context
+                    .read<FileBloc>()
+                    .add(FileNavigateTo(path: share.path, name: share.name)),
+              )),
+      ]),
     );
   }
 
-  Widget _buildToolbarBtn(BuildContext context, IconData icon, bool isActive,
-      {VoidCallback? onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 34,
-        height: 34,
-        margin: const EdgeInsets.only(left: 4),
-        decoration: BoxDecoration(
-          color: isActive
-              ? Theme.of(context).colorScheme.primaryContainer
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(
-          icon,
-          size: 18,
-          color: isActive
-              ? Theme.of(context).colorScheme.primary
-              : Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      ),
+  Widget _buildToolbar(BuildContext context, int total,
+      {FileListLoaded? directory}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
+      child: Row(children: [
+        Expanded(
+            child: Text(context.english ? '$total items' : '共 $total 个项目',
+                style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant))),
+        if (directory != null) ...[
+          IconButton(
+              tooltip: context.english ? 'Sort' : '排序',
+              icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 20),
+              onPressed: () => _showSortMenu(context)),
+          IconButton(
+              tooltip: directory.isGridView
+                  ? (context.english ? 'List' : '列表视图')
+                  : (context.english ? 'Grid' : '网格视图'),
+              icon: Icon(
+                  directory.isGridView
+                      ? CupertinoIcons.list_bullet
+                      : CupertinoIcons.square_grid_2x2,
+                  size: 20),
+              onPressed: () =>
+                  context.read<FileBloc>().add(FileToggleViewMode())),
+        ] else
+          const SizedBox(height: 38),
+      ]),
     );
   }
 
@@ -770,6 +769,7 @@ class FilesPageState extends State<FilesPage> {
     return RefreshIndicator.adaptive(
       onRefresh: () => _reload(FileRefresh()),
       child: ListView.builder(
+        key: const PageStorageKey('files:shares'),
         padding: GlassLayout.list,
         itemCount: state.shares.length,
         itemBuilder: (context, index) {
@@ -845,6 +845,8 @@ class FilesPageState extends State<FilesPage> {
     return RefreshIndicator.adaptive(
       onRefresh: () => _reload(FileRefresh()),
       child: ListView.builder(
+        key: PageStorageKey(
+            'files:list:${state.currentPath}:${state.sortBy}:${state.sortDirection}'),
         padding: GlassLayout.list,
         itemCount: state.files.length + (state.hasMore ? 1 : 0),
         itemBuilder: (context, index) {
@@ -872,6 +874,8 @@ class FilesPageState extends State<FilesPage> {
     return RefreshIndicator.adaptive(
       onRefresh: () => _reload(FileRefresh()),
       child: GridView.builder(
+        key: PageStorageKey(
+            'files:grid:${state.currentPath}:${state.sortBy}:${state.sortDirection}'),
         padding: GlassLayout.list,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: MediaQuery.sizeOf(context).width < 355 ||

@@ -9,14 +9,14 @@ class SynoTheme {
 
   static ThemeData _build(bool dark) {
     final brightness = dark ? Brightness.dark : Brightness.light;
-    final ink = dark ? const Color(0xfff4f8ff) : const Color(0xff10203b);
-    final muted = dark ? const Color(0xffb4c5dd) : const Color(0xff425774);
+    final ink = dark ? const Color(0xfff5f5f7) : const Color(0xff1c1c1e);
+    final muted = dark ? const Color(0xffbcbcc3) : const Color(0xff595960);
     final accent = dark ? const Color(0xff8fc7ff) : const Color(0xff005fcc);
-    final base = dark ? const Color(0xff172941) : const Color(0xfff7fbff);
-    final edge = dark ? Colors.white24 : const Color(0xcdffffff);
+    final base = dark ? const Color(0xff29292d) : const Color(0xffffffff);
+    final edge = dark ? Colors.white10 : Colors.black.withValues(alpha: .05);
     final line = dark ? Colors.white12 : const Color(0x18203e6b);
-    final pane = dark ? const Color(0x99213350) : const Color(0x9dffffff);
-    final modal = dark ? const Color(0xfa172841) : const Color(0xfbf6faff);
+    final pane = dark ? const Color(0xff303034) : const Color(0xffffffff);
+    final modal = dark ? const Color(0xff29292d) : const Color(0xfffafafa);
     final colors = ColorScheme.fromSeed(
             seedColor: const Color(0xff007aff), brightness: brightness)
         .copyWith(
@@ -177,7 +177,7 @@ class SynoTheme {
             labelStyle: TextStyle(color: ink, fontSize: 13)),
         inputDecorationTheme: InputDecorationTheme(
             filled: true,
-            fillColor: dark ? const Color(0x62091831) : const Color(0x88ffffff),
+            fillColor: dark ? const Color(0xff353539) : const Color(0xfff0f0f3),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             border: field(edge),

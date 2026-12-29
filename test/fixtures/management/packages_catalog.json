@@ -1,0 +1,33 @@
+{
+  "success": true,
+  "data": {
+    "categories": [
+      {
+        "id": "media",
+        "name": "媒体"
+      }
+    ],
+    "packages": [
+      {
+        "id": "Demo",
+        "source_id": "source-a",
+        "category": "media",
+        "version": "2.1-10",
+        "deppkgs": null,
+        "conflictpkgs": null
+      },
+      {
+        "id": "Demo",
+        "source_id": "source-b",
+        "version": "2.1-11"
+      },
+      {
+        "id": "BetaDemo",
+        "beta": true,
+        "version": "3.0-beta"
+      }
+    ],
+    "beta_packages": [],
+    "banners": []
+  }
+}

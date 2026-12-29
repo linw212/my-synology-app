@@ -14,6 +14,9 @@ Duration glassMotion(BuildContext context, [int ms = 240]) =>
 
 /// Page gutters, large surfaces and compact rows share the same rhythm.
 abstract final class GlassLayout {
+  static Color background(bool dark) =>
+      dark ? const Color(0xff1d1d20) : const Color(0xfff4f4f8);
+  static Color card(bool dark) => dark ? const Color(0xff29292d) : Colors.white;
   static const gutter = 18.0;
   static const gap = 16.0;
   static const rowGap = 12.0;
@@ -28,49 +31,27 @@ BoxDecoration glassSurface(BuildContext context,
     {double radius = 24, bool raised = false, bool? night}) {
   final dark = night ?? isNight(context);
   final contrast = MediaQuery.highContrastOf(context);
+  final shape = BorderRadius.circular(radius);
+  if (!raised && !contrast) {
+    return BoxDecoration(color: GlassLayout.card(dark), borderRadius: shape);
+  }
   return BoxDecoration(
-      borderRadius: BorderRadius.circular(radius),
+      borderRadius: shape,
       gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: dark
-              ? [
-                  Color(contrast
-                      ? 0xff243b55
-                      : raised
-                          ? 0xb4375070
-                          : 0xd62a425f),
-                  Color(contrast
-                      ? 0xff0e203a
-                      : raised
-                          ? 0x9a10223e
-                          : 0xbc142644)
-                ]
-              : [
-                  Color(contrast
-                      ? 0xffffffff
-                      : raised
-                          ? 0x94ffffff
-                          : 0xd9ffffff),
-                  Color(contrast
-                      ? 0xfff1f7ff
-                      : raised
-                          ? 0x67eff7ff
-                          : 0x89f4faff)
-                ]),
-      border: Border.all(
-          color: dark
-              ? Colors.white.withValues(alpha: .19)
-              : Colors.white.withValues(alpha: .82),
-          width: .9),
-      boxShadow: [
+          colors: contrast
+              ? (dark
+                  ? const [Color(0xff222225), Color(0xff18181a)]
+                  : const [Colors.white, Colors.white])
+              : (dark
+                  ? const [Color(0xe93b3b40), Color(0xda29292d)]
+                  : const [Color(0xf5ffffff), Color(0xdff9f9fc)])),
+      border:
+          Border.all(color: dark ? Colors.white12 : Colors.white70, width: .6),
+      boxShadow: const [
         BoxShadow(
-            color: dark
-                ? Colors.black.withValues(alpha: .15)
-                : const Color(0x1c204478),
-            blurRadius: raised ? 24 : 16,
-            spreadRadius: -4,
-            offset: Offset(0, raised ? 8 : 5))
+            color: Color(0x12000000), blurRadius: 14, offset: Offset(0, 4))
       ]);
 }
 
@@ -100,6 +81,7 @@ class GlassPanel extends StatelessWidget {
         radius: radius, raised: blur && !moving, night: night);
     Widget content = DecoratedBox(
         decoration: BoxDecoration(
+            color: decor.color,
             gradient: decor.gradient,
             border: decor.border,
             borderRadius: shape),
@@ -111,19 +93,8 @@ class GlassPanel extends StatelessWidget {
                     onTap: onTap,
                     borderRadius: shape,
                     child: Padding(padding: padding, child: child))));
-    if (!MediaQuery.highContrastOf(context)) {
-      if (blur) {
-        content =
-            GlassLens(radius: radius, sampleBackdrop: !moving, child: content);
-      } else {
-        content = CustomPaint(
-            foregroundPainter: _GlassEdge(radius, night ?? isNight(context)),
-            child: content);
-      }
-      if (!blur && !moving && BackdropGroup.of(context) != null) {
-        content = BackdropFilter.grouped(
-            filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6), child: content);
-      }
+    if (blur && !moving && !MediaQuery.highContrastOf(context)) {
+      content = GlassLens(radius: radius, sampleBackdrop: true, child: content);
     }
     final panel = Padding(
         padding: margin,
@@ -135,47 +106,6 @@ class GlassPanel extends StatelessWidget {
         ? panel
         : _PressFeedback(child: panel);
   }
-}
-
-/// Static highlights use the local bounds only, including inside scroll views.
-class _GlassEdge extends CustomPainter {
-  const _GlassEdge(this.radius, this.dark);
-  final double radius;
-  final bool dark;
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.shortestSide < 5) return;
-    final rect = Offset.zero & size;
-    final rim = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-    final light = Colors.white.withValues(alpha: dark ? .35 : .9);
-    canvas.drawRRect(
-        rim.deflate(.85),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.35
-          ..shader = LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [light, Colors.white10, Colors.transparent, light],
-              stops: const [0, .35, .62, 1]).createShader(rect));
-    canvas.drawRRect(
-        rim.deflate(2),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                dark ? Colors.white10 : Colors.white38,
-                Colors.transparent,
-                const Color(0x10065aa5)
-              ]).createShader(rect));
-  }
-
-  @override
-  bool shouldRepaint(_GlassEdge old) =>
-      old.radius != radius || old.dark != dark;
 }
 
 /// The InkWell owns the gesture. End the visual press as soon as scrolling starts.
@@ -275,8 +205,8 @@ class GlassSegments<T extends Object> extends StatelessWidget {
     return CupertinoSlidingSegmentedControl<T>(
         groupValue: groupValue,
         backgroundColor:
-            dark ? const Color(0xb2182a47) : const Color(0x33ffffff),
-        thumbColor: dark ? const Color(0xff38567d) : Colors.white,
+            dark ? const Color(0xff303034) : const Color(0xffe7e7ec),
+        thumbColor: dark ? const Color(0xff505055) : Colors.white,
         padding: const EdgeInsets.all(4),
         onValueChanged: (value) {
           if (value == null || value == groupValue) return;
@@ -298,11 +228,13 @@ class GlassScaffold extends StatelessWidget {
       required this.body,
       this.appBar,
       this.bottomNavigationBar,
+      this.drawer,
       this.extendBody = false,
       this.vivid = false});
   final Widget body;
   final PreferredSizeWidget? appBar;
   final Widget? bottomNavigationBar;
+  final Widget? drawer;
   final bool extendBody, vivid;
   @override
   Widget build(BuildContext context) {
@@ -315,10 +247,13 @@ class GlassScaffold extends StatelessWidget {
                 systemNavigationBarIconBrightness:
                     dark ? Brightness.light : Brightness.dark),
         child: Stack(fit: StackFit.expand, children: [
-          RepaintBoundary(child: CustomPaint(painter: _Silk(dark, vivid))),
+          if (vivid)
+            RepaintBoundary(child: CustomPaint(painter: _Silk(dark, vivid))),
           Scaffold(
-              backgroundColor: Colors.transparent,
+              backgroundColor:
+                  vivid ? Colors.transparent : GlassLayout.background(dark),
               appBar: appBar,
+              drawer: drawer,
               extendBody: extendBody,
               bottomNavigationBar: bottomNavigationBar,
               body: BackdropGroup(

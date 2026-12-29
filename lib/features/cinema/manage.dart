@@ -15,6 +15,11 @@ Future<String?> _choose(BuildContext context, CinemaCubit c) =>
         isScrollControlled: true,
         builder: (_) => _Folders(c));
 
+Future<void> _chooseBase(BuildContext context, CinemaCubit c) async {
+  final path = await _choose(context, c);
+  if (path != null && context.mounted) await c.changeBase(path);
+}
+
 class _Folders extends StatefulWidget {
   const _Folders(this.c);
   final CinemaCubit c;
@@ -96,12 +101,7 @@ class _Manage extends StatelessWidget {
                 title: Text(context.tr('配置目录')),
                 subtitle: Text(c.base),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: c.saving
-                    ? null
-                    : () async {
-                        final path = await _choose(context, c);
-                        if (path != null) await c.changeBase(path);
-                      })),
+                onTap: c.saving ? null : () => _chooseBase(context, c))),
         Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
             child: Text(context.tr(c.manager
@@ -112,14 +112,20 @@ class _Manage extends StatelessWidget {
               onPressed: c.saving ? null : () => _edit(context, c),
               icon: const Icon(Icons.add),
               label: Text(context.tr('添加媒体库'))),
-        for (final s in c.sources)
+        for (final s in c.managedSources)
           GlassPanel(
               margin: const EdgeInsets.only(top: 12),
               child: ListTile(
-                  title: Text(s.name),
+                  title: Text(s.missing
+                      ? '${s.name} · ${context.tr("目录不存在")}'
+                      : s.name),
                   subtitle: Text(
                       '${context.tr(_types[s.type]!)} · ${c.items.where((e) => e.source == s.id).length}\n${s.path}${s.conflict ? '\n${context.tr("版本冲突，请核对后重新发布")}' : ''}'),
-                  trailing: c.manager ? const Icon(Icons.edit_outlined) : null,
+                  trailing: c.manager
+                      ? Icon(s.missing
+                          ? Icons.delete_outline
+                          : Icons.edit_outlined)
+                      : null,
                   onTap: !c.manager || c.saving
                       ? null
                       : () => _edit(context, c, s))),
@@ -129,9 +135,9 @@ class _Manage extends StatelessWidget {
 
 Future<void> _edit(BuildContext context, CinemaCubit c,
     [CinemaSource? old]) async {
-  final name = TextEditingController(text: old?.name);
-  final order =
-      TextEditingController(text: '${old?.order ?? c.sources.length}');
+  var name = old?.name ?? '';
+  var order = '${old?.order ?? c.sources.length}';
+  var changed = false;
   final library = old?.library ?? CinemaSource.newId();
   final paths = <String, String>{if (old != null) old.path: old.id};
   var type = old?.type ?? 'movie',
@@ -150,8 +156,8 @@ Future<void> _edit(BuildContext context, CinemaCubit c,
               if (saving) return;
               if (!remove &&
                   (paths.isEmpty ||
-                      name.text.trim().isEmpty ||
-                      int.tryParse(order.text) == null)) {
+                      name.trim().isEmpty ||
+                      int.tryParse(order) == null)) {
                 set(() => error = ctx.tr('请填写名称、整数排序并选择目录'));
                 return;
               }
@@ -182,8 +188,8 @@ Future<void> _edit(BuildContext context, CinemaCubit c,
                                 library: library,
                                 id: paths[path]!,
                                 path: path,
-                                name: name.text.trim(),
-                                order: int.parse(order.text),
+                                name: name.trim(),
+                                order: int.parse(order),
                                 type: type,
                                 recursive: recursive,
                                 ignoreSamples: samples,
@@ -193,6 +199,7 @@ Future<void> _edit(BuildContext context, CinemaCubit c,
                                 conflict: old?.conflict ?? false)
                         ],
                   remove: remove);
+              changed |= failed.length < paths.length;
               if (!ctx.mounted) return;
               if (failed.isEmpty) {
                 Navigator.pop(ctx);
@@ -217,81 +224,87 @@ Future<void> _edit(BuildContext context, CinemaCubit c,
                             children: [
                               Text(ctx.tr(old == null ? '添加媒体库' : '编辑此来源'),
                                   style: Theme.of(ctx).textTheme.titleLarge),
-                              TextField(
-                                  controller: name,
-                                  maxLength: 128,
-                                  decoration: InputDecoration(
-                                      labelText: ctx.tr('媒体库名称'))),
-                              Row(children: [
-                                Expanded(
-                                    child: DropdownButton<String>(
-                                        isExpanded: true,
-                                        value: type,
-                                        items: [
-                                          for (final t in _types.entries)
-                                            DropdownMenuItem(
-                                                value: t.key,
-                                                child: Text(ctx.tr(t.value)))
-                                        ],
-                                        onChanged: (v) =>
-                                            set(() => type = v!))),
-                                const SizedBox(width: 18),
-                                Expanded(
-                                    child: TextField(
-                                        controller: order,
-                                        keyboardType: TextInputType.number,
-                                        decoration: InputDecoration(
-                                            labelText: ctx.tr('排序'))))
-                              ]),
-                              for (final path in paths.keys)
-                                ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text(path),
-                                    trailing: old != null
-                                        ? null
-                                        : IconButton(
-                                            icon: const Icon(
-                                                Icons.remove_circle_outline),
-                                            onPressed: () =>
-                                                set(() => paths.remove(path)))),
-                              if (old == null)
-                                TextButton.icon(
-                                    icon: const Icon(
-                                        Icons.create_new_folder_outlined),
-                                    label: Text(ctx.tr('添加文件夹')),
-                                    onPressed: () async {
-                                      final p = await _choose(ctx, c);
-                                      if (p == null || !ctx.mounted) return;
-                                      final all = [
-                                        ...paths.keys,
-                                        ...c.sources.map((e) => e.path)
-                                      ];
-                                      set(() {
-                                        if (p == c.base ||
-                                            p.startsWith('${c.base}/') ||
-                                            all.any((x) =>
-                                                x == p ||
-                                                x.startsWith('$p/') ||
-                                                p.startsWith('$x/'))) {
-                                          error = ctx.tr('目录与已有来源或配置目录重叠');
-                                          return;
-                                        }
-                                        paths[p] = CinemaSource.newId();
-                                        error = null;
-                                      });
-                                    }),
-                              for (final row
-                                  in <(String, bool, ValueChanged<bool>)>[
-                                ('递归扫描', recursive, (v) => recursive = v),
-                                ('忽略样片', samples, (v) => samples = v),
-                                ('读取本地元数据', metadata, (v) => metadata = v),
-                                ('自动匹配字幕', subs, (v) => subs = v)
-                              ])
-                                SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text(ctx.tr(row.$1)),
-                                    value: row.$2,
-                                    onChanged: (v) => set(() => row.$3(v))),
+                              if (old?.missing == true)
+                                Text('${old!.name}\n${old.path}')
+                              else ...[
+                                TextFormField(
+                                    initialValue: name,
+                                    onChanged: (value) => name = value,
+                                    maxLength: 128,
+                                    decoration: InputDecoration(
+                                        labelText: ctx.tr('媒体库名称'))),
+                                Row(children: [
+                                  Expanded(
+                                      child: DropdownButton<String>(
+                                          isExpanded: true,
+                                          value: type,
+                                          items: [
+                                            for (final t in _types.entries)
+                                              DropdownMenuItem(
+                                                  value: t.key,
+                                                  child: Text(ctx.tr(t.value)))
+                                          ],
+                                          onChanged: (v) =>
+                                              set(() => type = v!))),
+                                  const SizedBox(width: 18),
+                                  Expanded(
+                                      child: TextFormField(
+                                          initialValue: order,
+                                          onChanged: (value) => order = value,
+                                          keyboardType: TextInputType.number,
+                                          decoration: InputDecoration(
+                                              labelText: ctx.tr('排序'))))
+                                ]),
+                                for (final path in paths.keys)
+                                  ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(path),
+                                      trailing: old != null
+                                          ? null
+                                          : IconButton(
+                                              icon: const Icon(
+                                                  Icons.remove_circle_outline),
+                                              onPressed: () => set(
+                                                  () => paths.remove(path)))),
+                                if (old == null)
+                                  TextButton.icon(
+                                      icon: const Icon(
+                                          Icons.create_new_folder_outlined),
+                                      label: Text(ctx.tr('添加文件夹')),
+                                      onPressed: () async {
+                                        final p = await _choose(ctx, c);
+                                        if (p == null || !ctx.mounted) return;
+                                        final all = [
+                                          ...paths.keys,
+                                          ...c.sources.map((e) => e.path)
+                                        ];
+                                        set(() {
+                                          if (p == c.base ||
+                                              p.startsWith('${c.base}/') ||
+                                              all.any((x) =>
+                                                  x == p ||
+                                                  x.startsWith('$p/') ||
+                                                  p.startsWith('$x/'))) {
+                                            error = ctx.tr('目录与已有来源或配置目录重叠');
+                                            return;
+                                          }
+                                          paths[p] = CinemaSource.newId();
+                                          error = null;
+                                        });
+                                      }),
+                                for (final row
+                                    in <(String, bool, ValueChanged<bool>)>[
+                                  ('递归扫描', recursive, (v) => recursive = v),
+                                  ('忽略样片', samples, (v) => samples = v),
+                                  ('读取本地元数据', metadata, (v) => metadata = v),
+                                  ('自动匹配字幕', subs, (v) => subs = v)
+                                ])
+                                  SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(ctx.tr(row.$1)),
+                                      value: row.$2,
+                                      onChanged: (v) => set(() => row.$3(v))),
+                              ],
                               if (error != null)
                                 Text(error!,
                                     style: TextStyle(
@@ -299,7 +312,7 @@ Future<void> _edit(BuildContext context, CinemaCubit c,
                                             Theme.of(ctx).colorScheme.error)),
                               if (saving)
                                 const LinearProgressIndicator()
-                              else
+                              else if (old?.missing != true)
                                 FilledButton(
                                     onPressed: () => save(false),
                                     child: Text(ctx.tr('保存并扫描'))),
@@ -309,5 +322,5 @@ Future<void> _edit(BuildContext context, CinemaCubit c,
                                     child: Text(ctx.tr('移除来源'))),
                             ]))));
           }));
-  if (!c.isClosed) unawaited(c.refresh());
+  if (changed && !c.isClosed) unawaited(c.refresh());
 }

@@ -33,9 +33,11 @@ class CinemaSource {
     this.matchSubtitles = true,
     this.revision,
     this.conflict = false,
+    this.missing = false,
   });
   final String library, id, name, type, path;
   final int order;
+  final bool missing; // Local status only, never published.
   final bool recursive, ignoreSamples, localMetadata, matchSubtitles, conflict;
   final String? revision;
 
@@ -190,12 +192,24 @@ class CinemaConfig {
 
   Future<List<CinemaSource>> load() async {
     final sources = <CinemaSource>[];
+    bool? manager;
     await for (final lib in _folders(_root)) {
       await for (final id in _folders('$_root/$lib')) {
         try {
           final current = await _current(lib, id);
           if (current != null && await _exists(current.path)) {
             sources.add(current);
+          } else if (current != null && (manager ??= await canManage())) {
+            sources.add(CinemaSource(
+                library: lib,
+                id: id,
+                name: current.name,
+                type: current.type,
+                path: current.path,
+                order: current.order,
+                revision: current.revision,
+                conflict: current.conflict,
+                missing: true));
           }
         } on _Failure catch (e) {
           if (!e.hidden) rethrow;
@@ -295,6 +309,11 @@ class CinemaConfig {
         (current?.conflict ?? false) != source.conflict ||
         (remove && current == null)) {
       throw StateError('配置已更改，请重新加载');
+    }
+    if (remove) {
+      // Recheck the published path. Only a missing folder (408) is removable
+      // alongside a readable folder. Permission failures must propagate.
+      await _exists(current!.path);
     }
     final rev = CinemaSource.newId();
     final temp = 'config.$rev.tmp';

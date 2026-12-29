@@ -1,4 +1,6 @@
+import '../widgets/nas_trust_prompt.dart';
 import '../../../shared/widgets/glass.dart';
+import '../widgets/auth_chrome.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import '../../../app/l10n.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +23,7 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
   List<LoginHistory> _histories = [];
   bool _loading = true;
   bool _loggingIn = false; // 点击历史账号后的"登录中"状态
+  LoginHistory? _connectingAccount;
 
   @override
   void initState() {
@@ -195,7 +198,19 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
       if (password == null || !mounted) return;
       history = history.copyWith(password: password);
     }
-    setState(() => _loggingIn = true);
+    setState(() {
+      _loggingIn = true;
+      _connectingAccount = history;
+    });
+    final ok = await confirmNas(context, Uri.parse(history.server));
+    if (!mounted) return;
+    if (!ok) {
+      setState(() {
+        _loggingIn = false;
+        _connectingAccount = null;
+      });
+      return;
+    }
     context.read<AuthBloc>().add(AuthHistoryRequested(history));
   }
 
@@ -204,7 +219,10 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
     if (state is Authenticated || state is AuthRequiresOtp) {
       Navigator.of(context).pop();
     } else if (state is AuthError || state is Unauthenticated) {
-      setState(() => _loggingIn = false);
+      setState(() {
+        _loggingIn = false;
+        _connectingAccount = null;
+      });
       if (state is AuthError) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(state.message)),
@@ -222,6 +240,26 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = isNight(context);
+    final theme = Theme.of(context);
+    final primary = AuthPalette.primary(dark);
+    if (_loggingIn) {
+      final account = _connectingAccount;
+      final target = account == null
+          ? ''
+          : (Uri.tryParse(account.server)?.host.isNotEmpty == true
+              ? Uri.parse(account.server).host
+              : account.server);
+      return BlocListener<AuthBloc, AuthState>(
+        listener: _onAuthState,
+        child: AuthConnectingScreen(
+          username: account?.username,
+          target: target,
+          subtitle: context.tr('正在登录 NAS'),
+        ),
+      );
+    }
+
     return BlocListener<AuthBloc, AuthState>(
         listener: _onAuthState,
         child: GlassScaffold(
@@ -229,111 +267,198 @@ class _LoginHistoryPageState extends State<LoginHistoryPage> {
                 title: Text(_selecting
                     ? '已选择 ${_selected.length} 项'
                     : context.tr('历史登录')),
-                actions: _loggingIn
-                    ? []
-                    : _selecting
-                        ? [
-                            TextButton(
-                                onPressed: () => setState(() {
-                                      _selecting = false;
-                                      _selected.clear();
-                                    }),
-                                child: Text(context.tr('取消'))),
-                            IconButton(
-                                tooltip: context.tr('删除'),
-                                onPressed: _selected.isEmpty
-                                    ? null
-                                    : () => _remove(_selected.toList()),
-                                icon: const Icon(CupertinoIcons.trash))
-                          ]
-                        : [
-                            PopupMenuButton<String>(
-                                icon: const Icon(CupertinoIcons.ellipsis),
-                                onSelected: _action,
-                                itemBuilder: (_) => [
-                                      if (_histories.isNotEmpty)
-                                        PopupMenuItem(
-                                            value: 'select',
-                                            child: Text(context.tr('批量删除'))),
-                                      PopupMenuItem(
-                                          value: 'import',
-                                          child: Text(context.tr('导入账号'))),
-                                      if (_histories.isNotEmpty)
-                                        PopupMenuItem(
-                                            value: 'export',
-                                            child: Text(context.tr('导出账号'))),
-                                      if (_histories.isNotEmpty)
-                                        PopupMenuItem(
-                                            value: 'clear',
-                                            child: Text(context.tr('清空'))),
-                                    ])
-                          ]),
-            body: _loading || _loggingIn
+                actions: _selecting
+                    ? [
+                        TextButton(
+                            onPressed: () => setState(() {
+                                  _selecting = false;
+                                  _selected.clear();
+                                }),
+                            child: Text(context.tr('取消'))),
+                        IconButton(
+                            tooltip: context.tr('删除'),
+                            onPressed: _selected.isEmpty
+                                ? null
+                                : () => _remove(_selected.toList()),
+                            icon: const Icon(CupertinoIcons.trash))
+                      ]
+                    : [
+                        PopupMenuButton<String>(
+                            icon: const Icon(CupertinoIcons.ellipsis),
+                            onSelected: _action,
+                            itemBuilder: (_) => [
+                                  if (_histories.isNotEmpty)
+                                    PopupMenuItem(
+                                        value: 'select',
+                                        child: Text(context.tr('批量删除'))),
+                                  PopupMenuItem(
+                                      value: 'import',
+                                      child: Text(context.tr('导入账号'))),
+                                  if (_histories.isNotEmpty)
+                                    PopupMenuItem(
+                                        value: 'export',
+                                        child: Text(context.tr('导出账号'))),
+                                  if (_histories.isNotEmpty)
+                                    PopupMenuItem(
+                                        value: 'clear',
+                                        child: Text(context.tr('清空'))),
+                                ])
+                      ]),
+            body: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _histories.isEmpty
                     ? const _EmptyState()
-                    : ListView(padding: GlassLayout.page, children: [
-                        for (final server
-                            in _histories.map((h) => h.server).toSet())
-                          GlassPanel(
-                              margin: GlassLayout.row,
-                              child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                    : ListView(
+                        padding: GlassLayout.page,
+                        children: [
+                          for (final server
+                              in _histories.map((h) => h.server).toSet()) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+                              child: Text(
+                                server,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            for (final h
+                                in _histories.where((h) => h.server == server))
+                              GlassPanel(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                radius: 18,
+                                onTap: () => _onTapHistory(h),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  14,
+                                  8,
+                                  14,
+                                ),
+                                child: Row(
                                   children: [
-                                    Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                            18, 16, 18, 6),
-                                        child: Text(server,
-                                            maxLines: 2,
+                                    if (_selecting)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 12),
+                                        child: Container(
+                                          width: 22,
+                                          height: 22,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: _selected.contains(h)
+                                                ? primary
+                                                : Colors.transparent,
+                                            border: Border.all(
+                                              color: _selected.contains(h)
+                                                  ? primary
+                                                  : AuthPalette.hint(dark),
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: _selected.contains(h)
+                                              ? const Icon(
+                                                  CupertinoIcons.checkmark_alt,
+                                                  size: 14,
+                                                  color: Colors.white,
+                                                )
+                                              : null,
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        width: 44,
+                                        height: 44,
+                                        margin:
+                                            const EdgeInsets.only(right: 14),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: AuthPalette.avatar(dark),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          h.username.isEmpty
+                                              ? '?'
+                                              : h.username.characters.first
+                                                  .toUpperCase(),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            h.username,
+                                            maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall)),
-                                    for (final h in _histories
-                                        .where((h) => h.server == server))
-                                      ListTile(
-                                          leading: _selecting
-                                              ? Checkbox(
-                                                  value: _selected.contains(h),
-                                                  onChanged: (_) =>
-                                                      _onTapHistory(h))
-                                              : const CircleAvatar(
-                                                  child: Icon(
-                                                      CupertinoIcons.person)),
-                                          title: Text(h.username,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis),
-                                          subtitle: Text([
-                                            if (h.connectHost != null)
-                                              h.connectHost!,
-                                            h.password.isEmpty
-                                                ? context.tr('需要密码')
-                                                : h.isTrustedDevice
-                                                    ? context.tr('已信任此设备')
-                                                    : context.tr('已保存密码')
-                                          ].join(' · ')),
-                                          onTap: () => _onTapHistory(h),
-                                          trailing: _selecting
-                                              ? null
-                                              : PopupMenuButton<String>(
-                                                  icon: const Icon(
-                                                      CupertinoIcons.ellipsis),
-                                                  onSelected: (value) =>
-                                                      value == 'edit'
-                                                          ? _edit(h)
-                                                          : _remove([h]),
-                                                  itemBuilder: (_) => [
-                                                        PopupMenuItem(
-                                                            value: 'edit',
-                                                            child: Text(context
-                                                                .tr('编辑服务器地址'))),
-                                                        PopupMenuItem(
-                                                            value: 'remove',
-                                                            child: Text(context
-                                                                .tr('删除'))),
-                                                      ]))
-                                  ]))
-                      ])));
+                                            style: theme.textTheme.titleMedium
+                                                ?.copyWith(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            [
+                                              if (h.connectHost != null)
+                                                h.connectHost!,
+                                              h.password.isEmpty
+                                                  ? context.tr('需要密码')
+                                                  : h.isTrustedDevice
+                                                      ? context.tr('已信任此设备')
+                                                      : context.tr('已保存密码')
+                                            ].join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                              color: AuthPalette.hint(dark),
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (!_selecting)
+                                      PopupMenuButton<String>(
+                                        icon: Icon(
+                                          CupertinoIcons.ellipsis,
+                                          size: 20,
+                                          color: AuthPalette.hint(dark),
+                                        ),
+                                        onSelected: (value) => value == 'edit'
+                                            ? _edit(h)
+                                            : _remove([h]),
+                                        itemBuilder: (_) => [
+                                          PopupMenuItem(
+                                            value: 'edit',
+                                            child: Text(context.tr('编辑服务器地址')),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'remove',
+                                            child: Text(context.tr('删除')),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                          ],
+                        ],
+                      )));
   }
 }
 

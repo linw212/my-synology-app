@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_synology_app/core/music/audio_station.dart';
 import 'package:my_synology_app/core/music/music_cubit.dart';
 import 'package:my_synology_app/features/music/pages/lyrics.dart';
-import 'package:my_synology_app/features/music/pages/player.dart';
+import 'package:my_synology_app/features/music/pages/music_page.dart';
 
 class _Music extends MusicCubit {
+  int toggles = 0;
+  @override
+  void toggle() => toggles++;
+
   _Music() : super(AudioStation(Dio(), 'https://nas.invalid', 'dummy')) {
     emit(const PlayerState(
         entryIds: [1],
@@ -17,6 +21,75 @@ class _Music extends MusicCubit {
 }
 
 void main() {
+  testWidgets('窄屏独立底栏关闭播放后仍可切换栏目和搜索', (t) async {
+    final music = _Music();
+    addTearDown(music.close);
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.binding.setSurfaceSize(const Size(320, 600));
+    await t.pumpWidget(MaterialApp(
+        home: MultiBlocProvider(providers: [
+      BlocProvider<MusicCubit>.value(value: music),
+      BlocProvider(create: (_) => LibraryCubit(music.station, () {})),
+    ], child: const MusicPage())));
+    expect(find.byTooltip('正在播放'), findsOneWidget);
+    await t.longPress(find.byTooltip('正在播放'));
+    await t.pumpAndSettle();
+    expect(music.toggles, 1);
+    expect(find.byType(PlayerPage), findsNothing);
+    await t.tap(find.byTooltip('正在播放'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.byType(PlayerPage), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    final song = music.state.song!;
+    music.shelf
+      ..remember(song)
+      ..favorite(song)
+      ..create('通勤')
+      ..add('通勤', song);
+    music.sleep(const Duration(minutes: 15));
+    await t.pump();
+    await t.tap(find.byTooltip('停止播放'));
+    await t.pumpAndSettle();
+    expect(music.state.song, isNull);
+    expect(music.state.queue, isEmpty);
+    expect(music.deadline, isNull);
+    expect(music.shelf.recent, [song]);
+    expect(music.shelf.favorites, [song]);
+    expect(music.shelf.playlists['通勤'], [song]);
+    expect(find.byTooltip('正在播放'), findsNothing);
+    await t.tap(find.byTooltip('设置'));
+    await t.pumpAndSettle();
+    expect(find.text('定时停止'), findsOneWidget);
+    await t.tap(find.byTooltip('音乐首页'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('搜索'));
+    await t.pumpAndSettle();
+    expect(t.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+        isTrue);
+  });
+  testWidgets('窄屏音乐迷你条可以直接关闭，取消定时并保留收藏', (tester) async {
+    final music = _Music();
+    addTearDown(music.close);
+    final song = music.state.song!;
+    music.shelf.favorite(song);
+    music.sleep(const Duration(minutes: 15));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(320, 520));
+    await tester.pumpWidget(MaterialApp(
+        home: BlocProvider<MusicCubit>.value(
+            value: music,
+            child: const Scaffold(bottomNavigationBar: MiniPlayer()))));
+    await tester.tap(find.byTooltip('停止播放'));
+    await tester.pumpAndSettle();
+    expect(music.state.song, isNull);
+    expect(music.state.queue, isEmpty);
+    expect(music.deadline, isNull);
+    expect(music.shelf.liked(song), isTrue);
+    expect(find.text(song.title), findsNothing);
+    expect(find.byType(PlayerPage), findsNothing);
+  });
   testWidgets('迷你条展开后可收藏，设置前台定时并清空队列', (tester) async {
     final music = _Music();
     addTearDown(music.close);

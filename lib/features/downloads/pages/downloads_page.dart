@@ -29,19 +29,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
         }
       },
       builder: (context, state) {
-        if (state is DownloadLoading) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (state is DownloadLoaded) {
-          return _buildContent(context, state);
-        }
-
-        if (state is DownloadError) {
-          return _buildError(context, state.message);
-        }
-
-        return const Center(child: CircularProgressIndicator());
+        if (state is DownloadLoaded) return _buildContent(context, state);
+        return Column(children: [
+          GlassHeading(context.tr('下载'), leading: const BackButton()),
+          Expanded(
+              child: state is DownloadError
+                  ? _buildError(context, state.message)
+                  : const Center(child: CircularProgressIndicator())),
+        ]);
       },
     ));
   }
@@ -50,7 +45,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return LayoutBuilder(builder: (context, box) {
       final compact = box.maxHeight < 470;
       return Column(children: [
-        GlassHeading(context.tr('下载'), actions: [
+        GlassHeading(context.tr('下载'), leading: const BackButton(), actions: [
           IconButton(
               tooltip: context.tr('粘贴链接'),
               onPressed: () => _pasteAndCreate(context),

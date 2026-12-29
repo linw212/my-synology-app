@@ -4,7 +4,25 @@ import 'package:flutter/services.dart';
 import 'glass.dart';
 
 class GlassDock extends StatefulWidget {
-  const GlassDock({super.key, required this.index, required this.onSelect});
+  const GlassDock(
+      {super.key, required this.index, required this.onSelect, this.items, this.badges = const {}});
+  final Map<int,int> badges;
+  final List<(IconData, IconData, String)>? items;
+  static List<(IconData, IconData, String)> destinations(BuildContext context) {
+    final en = Localizations.localeOf(context).languageCode == 'en';
+    return [
+      (CupertinoIcons.house, CupertinoIcons.house_fill, en ? 'Home' : '首页'),
+      (CupertinoIcons.folder, CupertinoIcons.folder_fill, en ? 'Files' : '文件'),
+      (Icons.movie_outlined, Icons.movie, en ? 'Cinema' : '影视'),
+      (
+        CupertinoIcons.photo_on_rectangle,
+        CupertinoIcons.photo_fill_on_rectangle_fill,
+        en ? 'Photos' : '图库'
+      ),
+      (Icons.music_note_outlined, Icons.music_note, en ? 'Music' : '音乐'),
+    ];
+  }
+
   final int index;
   final ValueChanged<int> onSelect;
   @override
@@ -12,6 +30,14 @@ class GlassDock extends StatefulWidget {
 }
 
 class _GlassDockState extends State<GlassDock> {
+  Widget _icon(int index, Icon icon) {
+    final count = widget.badges[index] ?? 0;
+    if (count <= 0) return icon;
+    return Badge(
+      label: Text(count > 99 ? '99+' : '$count', semanticsLabel: '$count'),
+      child: icon,
+    );
+  }
   int? hover;
   void select(int index) {
     if (widget.index != index) HapticFeedback.selectionClick();
@@ -20,26 +46,7 @@ class _GlassDockState extends State<GlassDock> {
 
   @override
   Widget build(BuildContext context) {
-    final en = Localizations.localeOf(context).languageCode == 'en';
-    final tabs = [
-      (CupertinoIcons.house, CupertinoIcons.house_fill, en ? 'Home' : '首页'),
-      (CupertinoIcons.folder, CupertinoIcons.folder_fill, en ? 'Files' : '文件'),
-      (
-        CupertinoIcons.photo_on_rectangle,
-        CupertinoIcons.photo_fill_on_rectangle_fill,
-        en ? 'Photos' : '图库'
-      ),
-      (
-        CupertinoIcons.arrow_down_circle,
-        CupertinoIcons.arrow_down_circle_fill,
-        en ? 'Downloads' : '下载'
-      ),
-      (
-        CupertinoIcons.person_crop_circle,
-        CupertinoIcons.person_crop_circle_fill,
-        en ? 'Profile' : '我的'
-      ),
-    ];
+    final tabs = widget.items ?? GlassDock.destinations(context);
     final current = hover ?? widget.index;
     final colors = Theme.of(context).colorScheme;
     return SafeArea(
@@ -115,7 +122,7 @@ class _GlassDockState extends State<GlassDock> {
                                                               : 1,
                                                           duration: glassMotion(
                                                               context, 160),
-                                                          child: Icon(
+                                                          child: _icon(i, Icon(
                                                               current == i
                                                                   ? tabs[i].$2
                                                                   : tabs[i].$1,
@@ -127,7 +134,7 @@ class _GlassDockState extends State<GlassDock> {
                                                                   ? colors
                                                                       .primary
                                                                   : colors
-                                                                      .onSurface)),
+                                                                      .onSurface))),
                                                       const SizedBox(height: 2),
                                                       Flexible(
                                                           child: Padding(

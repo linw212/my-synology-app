@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:my_synology_app/features/auth/pages/login_history_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:my_synology_app/core/api/web_proxy_helper.dart';
 import 'package:my_synology_app/core/auth/repositories/auth_repository.dart';
 import 'package:my_synology_app/core/crypto/crypto_service.dart';
 import 'package:my_synology_app/main.dart';
+import 'package:my_synology_app/features/music/pages/music_page.dart';
+import 'package:my_synology_app/features/cinema/page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -25,6 +28,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       var controls = 0;
+      var dockerReads = 0;
       var running = true;
       final dio = Dio()
         ..interceptors.add(InterceptorsWrapper(onRequest: (r, handler) {
@@ -90,13 +94,26 @@ void main() {
           if (query['api'] == 'SYNO.API.Info') {
             for (final name in [
               'SYNO.Core.Package',
+              'SYNO.Docker.Container',
               'SYNO.Core.Package.Control'
             ]) {
               data[name] = {'path': 'entry.cgi', 'maxVersion': 1};
             }
           }
+          if (query['api'] == 'SYNO.Docker.Container') {
+            expect(query['method'], 'list');
+            dockerReads++;
+            data['containers'] = [
+              {'id': 'demo-1', 'name': 'demo-container', 'status': 'running'}
+            ];
+          }
           if (query['api'] == 'SYNO.Core.Package') {
             data['packages'] = [
+              {
+                'id': 'ContainerManager',
+                'name': 'Container Manager',
+                'status': 'running'
+              },
               {
                 'id': 'Sample',
                 'name': 'Sample Server',
@@ -153,6 +170,55 @@ void main() {
 
       await settle();
       checkTheme('系统监控');
+      final avatar = find.byTooltip('我的');
+      expect(tester.getCenter(avatar).dx, lessThan(90));
+      await tester.tap(avatar);
+      await settle();
+      expect(tester.getSize(find.byType(Drawer)).width, closeTo(360 * .83, 1));
+      expect(find.text('切换账号'), findsOneWidget);
+      checkTheme('安全设置');
+      await tester.tapAt(const Offset(340, 300));
+      await settle();
+      expect(find.byType(Drawer), findsNothing);
+      await tester.dragFrom(const Offset(2, 300), const Offset(285, 0));
+      await settle();
+      expect(find.byType(Drawer), findsOneWidget);
+      await tap('退出登录');
+      await tap('取消');
+      expect(find.byType(Drawer), findsNothing);
+      await tester.tap(avatar);
+      await settle();
+      await tap('切换账号');
+      expect(find.byType(LoginHistoryPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(find.byType(Drawer), findsNothing);
+      tester.view.physicalSize = const Size(320, 600);
+      await settle();
+      await tester.tap(avatar);
+      await settle();
+      await tester.ensureVisible(find.text('退出登录'));
+      await settle();
+      expect(find.text('退出登录').hitTestable(), findsOneWidget);
+      await tester.dragFrom(const Offset(245, 320), const Offset(-235, 0));
+      await settle();
+      expect(find.byType(Drawer), findsNothing);
+      tester.view.physicalSize = const Size(360, 780);
+      await settle();
+      await tap('音乐');
+      expect(find.byType(MusicPage), findsOneWidget);
+      expect(find.byTooltip('音乐首页'), findsOneWidget);
+      expect(find.byTooltip('音乐库'), findsOneWidget);
+      expect(find.text('漫游'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(find.byType(MiniPlayer), findsNothing);
+      await tap('影视');
+      expect(find.byType(CinemaPage), findsOneWidget);
+      expect(find.byType(MiniPlayer), findsNothing);
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(find.byType(MiniPlayer), findsNothing);
       await tap('系统监控');
       checkTheme('历史趋势');
       expect(find.text('历史趋势'), findsOneWidget);
@@ -173,12 +239,14 @@ void main() {
       expect(find.text('test.txt'), findsNothing);
       expect(find.text('home'), findsOneWidget);
       await tap('图库');
-      await tap('相册');
+      await tap('合集');
+      expect(find.text('相册'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await settle();
       expect(find.text('暂无照片'), findsOneWidget);
       checkTheme('暂无照片');
-      await tap('下载');
+      await tap('首页');
+      await tap('下载管理');
       await tap('失败');
       expect(find.text('failed.zip'), findsOneWidget);
       checkTheme('failed.zip');
@@ -187,9 +255,31 @@ void main() {
       checkTheme('新建下载');
       await tester.binding.handlePopRoute();
       await settle();
-      await tap('我的');
-      await tap('套件管理');
+      await tester.tap(find.byType(BackButton));
+      await settle();
+      await tester.tap(avatar);
+      await settle();
+      await tap('设置');
+      const version =
+          String.fromEnvironment('APP_VERSION', defaultValue: '1.3.0');
+      expect(find.text('版本 $version'), findsOneWidget);
+      expect(dockerReads, 0);
+      await tap('Docker');
+      expect(find.text('demo-container'), findsOneWidget);
+      expect(dockerReads, 1);
+      await tester.binding.handlePopRoute();
+      await settle();
+      await tap('套件中心');
       checkTheme('Sample Server');
+      // 从套件中心打开 Container Manager 直达 Docker，返回时不重复入栈。
+      await tap('Container Manager');
+      await tap('打开');
+      expect(find.text('demo-container'), findsOneWidget);
+      final readsBeforeBack = dockerReads;
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(find.text('套件中心'), findsOneWidget);
+      expect(readsBeforeBack, greaterThanOrEqualTo(2));
       await tester.tap(find.text('已停止').first);
       await settle();
       expect(find.text('Sample Server'), findsNothing);
@@ -198,7 +288,9 @@ void main() {
       expect(find.text('启动套件'), findsNothing);
       await tester.binding.handlePopRoute();
       await settle();
-      await tap('已安装');
+      await tap('全部');
+      await tester.tap(find.byTooltip('搜索'));
+      await settle();
       await tester.enterText(find.byType(TextField).last, 'sample');
       await settle();
       expect(find.text('Read Only'), findsNothing);
@@ -226,6 +318,7 @@ void main() {
       ]) {
         await tap(entry);
         checkTheme(title);
+        if (entry == '关于') expect(find.text('版本 $version'), findsOneWidget);
         await tester.binding.handlePopRoute();
         await settle();
       }

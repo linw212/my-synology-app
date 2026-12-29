@@ -1,0 +1,40 @@
+{
+  "valid": {
+    "path": "entry.cgi",
+    "maxVersion": "4",
+    "requestFormat": "JSON"
+  },
+  "invalid": [
+    null,
+    {},
+    {
+      "path": "https://test.invalid/entry.cgi",
+      "maxVersion": 4,
+      "requestFormat": "JSON"
+    },
+    {
+      "path": "../entry.cgi",
+      "maxVersion": 4
+    },
+    {
+      "path": "entry.cgi",
+      "minVersion": 0,
+      "maxVersion": 4
+    },
+    {
+      "path": "entry.cgi",
+      "minVersion": 5,
+      "maxVersion": 4
+    },
+    {
+      "path": "entry.cgi",
+      "maxVersion": "1.1"
+    }
+  ],
+  "permissionDenied": {
+    "success": false,
+    "error": {
+      "code": 105
+    }
+  }
+}

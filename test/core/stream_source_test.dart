@@ -74,4 +74,83 @@ void main() {
     await stream.close();
     await expectLater(player.getUri(endpoint), throwsA(isA<DioException>()));
   });
+
+  test('HLS 代理改写分片路径、隔离凭据并拒绝恶意分片地址', () async {
+    final nas = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => nas.close(force: true));
+    final base = 'http://127.0.0.1:${nas.port}';
+    nas.listen((request) async {
+      expect(request.headers.value('X-Playback-Key'), isNull);
+      expect(request.uri.queryParameters['_sid'], 'mock-id');
+      final out = request.response;
+      final frag = request.uri.queryParameters['fragment_id'];
+      if (frag != null) {
+        expect(frag, '00000');
+        out.statusCode = 200;
+        out.headers.set('Content-Type', 'video/mp2t');
+        out.add([0x47, 0x40, 0x11, 0x10]);
+      } else if (request.uri.queryParameters['id'] == 'bad-origin') {
+        out.headers.set('Content-Type', 'application/x-mpegURL');
+        out.write(
+            '#EXTM3U\n#EXTINF:5.0,\nhttps://evil.invalid/steal?fragment_id=00000\n');
+      } else if (request.uri.queryParameters['id'] == 'bad-key') {
+        out.headers.set('Content-Type', 'application/x-mpegURL');
+        out.write(
+            '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://evil.invalid/k"\n');
+      } else {
+        out.headers.set('Content-Type', 'application/x-mpegURL');
+        out.write(
+          '#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5.0,\n'
+          '$base/webapi/VideoStation/vtestreaming.cgi?format=hls&id=ok-stream&api=SYNO.VideoStation.Streaming&version=1&method=stream&_sid=mock-id&fragment_id=00000\n',
+        );
+      }
+      await out.close();
+    });
+
+    final player = Dio(BaseOptions(
+      validateStatus: (_) => true,
+      responseType: ResponseType.bytes,
+    ));
+    addTearDown(() => player.close(force: true));
+
+    final hls = await StreamSource.open(
+      '$base/webapi/VideoStation/vtestreaming.cgi?api=SYNO.VideoStation.Streaming&version=3&method=stream&id=ok-stream&format=hls&_sid=mock-id',
+      hls: true,
+    );
+    addTearDown(hls.close);
+    expect(hls.uri.path, '/media.m3u8');
+    expect((await player.getUri(hls.uri)).statusCode, 404);
+
+    final playlistResp = await player.getUri(
+      hls.uri,
+      options: Options(headers: hls.headers),
+    );
+    expect(playlistResp.statusCode, 200);
+    final playlist = String.fromCharCodes(playlistResp.data as List<int>);
+    expect(playlist, contains('#EXTM3U'));
+    expect(playlist, contains('/fragment/00000.ts'));
+    expect(playlist, isNot(contains('mock-id')));
+    expect(playlist, isNot(contains('_sid')));
+
+    final segResp = await player.getUri(
+      hls.uri.replace(path: '/fragment/00000.ts'),
+      options: Options(headers: hls.headers),
+    );
+    expect(segResp.statusCode, 200);
+    expect(segResp.headers.value('content-type'), 'video/mp2t');
+    expect(segResp.data, [0x47, 0x40, 0x11, 0x10]);
+
+    for (final badId in ['bad-origin', 'bad-key']) {
+      final bad = await StreamSource.open(
+        '$base/webapi/VideoStation/vtestreaming.cgi?id=$badId&format=hls&_sid=mock-id',
+        hls: true,
+      );
+      addTearDown(bad.close);
+      final resp = await player.getUri(
+        bad.uri,
+        options: Options(headers: bad.headers),
+      );
+      expect(resp.statusCode, 502);
+    }
+  });
 }

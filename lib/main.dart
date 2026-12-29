@@ -1,10 +1,14 @@
+import 'core/api/nas_trust.dart';
+import 'core/docker/docker_cubit.dart';
+import 'features/management_navigation.dart';
+import 'features/dashboard/home_layout.dart';
+import 'features/cinema/page.dart';
+import 'features/music/pages/music_page.dart';
 import 'core/cinema/cubit.dart';
 import 'core/packages/package_cubit.dart';
 import 'core/music/music_cubit.dart';
-import 'features/music/pages/music_page.dart';
 import 'shared/widgets/glass_lens.dart';
 import 'shared/widgets/glass.dart';
-import 'shared/widgets/glass_dock.dart';
 import 'app/l10n.dart';
 import 'dart:async';
 import 'package:flutter/gestures.dart';
@@ -43,6 +47,7 @@ import 'features/gallery/pages/gallery_page.dart';
 import 'features/downloads/pages/downloads_page.dart';
 import 'features/settings/pages/settings_page.dart';
 import 'features/auth/pages/login_page.dart';
+import 'features/auth/widgets/auth_chrome.dart';
 
 /// 是否强制启用 Web 语义树（无障碍树）。
 ///
@@ -62,6 +67,13 @@ void main() async {
   // 初始化加密服务
   await Future.wait([CryptoService.init(), prepareGlass()]);
 
+  if (!kIsWeb) {
+    try {
+      await nasTrust.load();
+    } catch (_) {
+      // 安全存储暂不可用时禁止内网 IP 直连，手动连接时重试读取。
+    }
+  }
   final prefs = await SharedPreferences.getInstance();
   final dio = createApiDio();
   final api = SynologyApi(dio);
@@ -111,7 +123,7 @@ class SynologyApp extends StatelessWidget {
               DeviceGate(child: BlocBuilder<AuthBloc, AuthState>(
                 builder: (context, authState) {
                   if (authState is AuthInitial) {
-                    return const _LoadingScreen();
+                    return _LoadingScreen(authRepo: authRepo);
                   }
                   if (authState is Authenticated) {
                     final server = authRepo.server;
@@ -121,6 +133,9 @@ class SynologyApp extends StatelessWidget {
                         key: ObjectKey(authState),
                         providers: [
                           BlocProvider(create: (_) => ActivityCubit()),
+                          BlocProvider(
+                              create: (_) => HomeLayoutCubit(
+                                  prefs, server, authState.user.username)),
                           BlocProvider(create: (context) {
                             final auth = context.read<AuthBloc>();
                             return CinemaCubit(
@@ -140,8 +155,22 @@ class SynologyApp extends StatelessWidget {
                                   user: authState.user.username)),
                           BlocProvider(create: (context) {
                             final auth = context.read<AuthBloc>();
+                            return DockerCubit(api.docker(server, sid),
+                                () => auth.add(const AuthRefreshSession()),
+                                prefs: prefs,
+                                server: server,
+                                user: authState.user.username);
+                          }),
+                          BlocProvider(create: (context) {
+                            final auth = context.read<AuthBloc>();
                             return PackageCubit(api.packages(server, sid),
                                 () => auth.add(const AuthRefreshSession()),
+                                onChanged: (id) {
+                                  if (id == 'ContainerManager' ||
+                                      id == 'Docker') {
+                                    context.read<DockerCubit>().invalidate();
+                                  }
+                                },
                                 prefs: prefs,
                                 server: server,
                                 user: authState.user.username);
@@ -194,7 +223,7 @@ class SynologyApp extends StatelessWidget {
                         ),
                       );
                     }
-                    return const _LoadingScreen();
+                    return _LoadingScreen(authRepo: authRepo);
                   }
                   return const LoginPage();
                 },
@@ -220,19 +249,32 @@ class SynologyApp extends StatelessWidget {
   }
 }
 
-class _LoadingScreen extends StatelessWidget {
-  const _LoadingScreen();
+class _LoadingScreen extends StatefulWidget {
+  final AuthRepository authRepo;
+  const _LoadingScreen({required this.authRepo});
+
+  @override
+  State<_LoadingScreen> createState() => _LoadingScreenState();
+}
+
+class _LoadingScreenState extends State<_LoadingScreen> {
+  ({String username, String target})? _preview;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.authRepo.peekSavedSession().then((info) {
+      if (mounted && info != null) setState(() => _preview = info);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const GlassScaffold(
-      body: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          NasMark(),
-          SizedBox(height: 24),
-          CircularProgressIndicator.adaptive()
-        ]),
-      ),
+    return AuthConnectingScreen(
+      username: _preview?.username,
+      target: _preview?.target,
+      subtitle: context.tr('正在校验会话'),
+      onCancel: () => context.read<AuthBloc>().add(const AuthLogoutRequested()),
     );
   }
 }
@@ -381,6 +423,20 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     _selectTab(0);
   }
 
+  // Keep saved route indices stable. Media destinations own their navigation.
+  void _selectDestination(int index) {
+    switch (index) {
+      case 2:
+        openCinema(context);
+      case 4:
+        openMusic(context);
+      case 3:
+        _selectTab(2);
+      default:
+        _selectTab(index);
+    }
+  }
+
   void _selectTab(int index) {
     FocusManager.instance.primaryFocus?.unfocus();
     if (index == _currentIndex) {
@@ -473,12 +529,25 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             listenWhen: (old, next) => old is Authenticated,
             listener: (context, state) =>
                 Navigator.of(context).popUntil((r) => r.isFirst),
-            child: PopScope(
+            child: RepositoryProvider<ManagementLinks>.value(
+              value: ManagementLinks(
+                docker: () => context.read<DockerCubit>(),
+                packages: () => context.read<PackageCubit>(),
+                music: () => openMusic(context),
+                selectTab: (i) {
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                  _selectTab(i);
+                },
+              ),
+              child: PopScope(
                 canPop: _currentIndex == 0,
                 onPopInvokedWithResult: (didPop, _) {
                   if (!didPop && _currentIndex != 0) _back();
                 },
                 child: GlassScaffold(
+                  drawer: _currentIndex == 0
+                      ? AccountDrawer(onSettings: () => _selectTab(4))
+                      : null,
                   extendBody: false,
                   body: SafeArea(
                       bottom: false,
@@ -496,15 +565,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                                       : SafeArea(top: false, child: page)));
                         }),
                       )),
-                  bottomNavigationBar: (_currentIndex == 1 &&
-                              _filesSelecting) ||
+                  bottomNavigationBar: _currentIndex >= 3 ||
+                          (_currentIndex == 1 && _filesSelecting) ||
                           (_currentIndex == 2 && _gallerySelecting) ||
                           MediaQuery.viewInsetsOf(context).bottom > 0
                       ? null
-                      : Column(mainAxisSize: MainAxisSize.min, children: [
-                          const MiniPlayer(),
-                          GlassDock(index: _currentIndex, onSelect: _selectTab)
-                        ]),
-                ))));
+                      : HomeDock(
+                          layout: context.watch<HomeLayoutCubit?>()?.state ??
+                              HomeLayout.defaults,
+                          destination: _currentIndex == 2 ? 3 : _currentIndex,
+                          onSelect: _selectDestination),
+                )))));
   }
 }

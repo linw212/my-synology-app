@@ -249,6 +249,8 @@ class MusicCubit extends Cubit<PlayerState> {
     await _release();
     if (!_current(rev)) return;
     try {
+      await station.ensureReady();
+      if (!_current(rev)) return;
       final url = station.stream(song.id);
       unawaited(station.cover(song.id).then((art) {
         if (_current(rev) && art != null) emit(state.update(art: art));

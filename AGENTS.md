@@ -103,7 +103,7 @@ Web platform requires `proxy.js` running to bypass CORS:
 
 ## Gotchas
 
-- Startup and resume validate existing sessions without sending a password. During use, AuthRefreshSession can retry with a matching remembered login.
+- Startup and resume validate existing sessions first without sending a password. On explicit DSM session expiration (106/107/119), startup, resume, and AuthRefreshSession silently retry with a matching remembered login and trusted device. Transient network errors preserve the saved session.
 - Remembered credentials and sessions use flutter_secure_storage. The `ENC:` prefix is for legacy migration only.
 - Web platform: all API calls must go through proxy.js
 - `pubspec.lock` is gitignored (standard Flutter practice)

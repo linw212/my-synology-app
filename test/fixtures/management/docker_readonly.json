@@ -1,0 +1,58 @@
+{
+  "containers": {
+    "success": true,
+    "data": {
+      "containers": [
+        {
+          "id": "c01",
+          "name": "library",
+          "image": "demo/library:1",
+          "status": "running",
+          "State": {
+            "Status": "running",
+            "Health": {
+              "Status": "healthy"
+            }
+          }
+        },
+        {
+          "id": "c02",
+          "name": "index",
+          "image": "demo/index:1",
+          "status": "stopped",
+          "State": {
+            "Status": "exited",
+            "ExitCode": 0
+          }
+        }
+      ]
+    }
+  },
+  "resources": {
+    "success": true,
+    "data": {
+      "resources": [
+        {
+          "name": "library",
+          "cpu": 7.5,
+          "memory": 268435456,
+          "memoryPercent": 3.125
+        }
+      ]
+    }
+  },
+  "projects": {
+    "success": true,
+    "data": {
+      "p01": {
+        "id": "p01",
+        "name": "media",
+        "status": "RUNNING",
+        "containerIds": [
+          "c01",
+          "c02"
+        ]
+      }
+    }
+  }
+}

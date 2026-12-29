@@ -4,11 +4,27 @@ class CredentialRejected extends NasNotice {
   const CredentialRejected(super.message);
 }
 
+class SessionExpiredException extends NasNotice {
+  const SessionExpiredException([super.message = '登录已失效，请重新登录']);
+}
+
 mixin _SynologyAuthApiMixin on _SynologyApiBase {
   /// 用保存的 SID 作只读验证。权限受限并不等于会话无效。
   Future<void> checkSession(
       String server, String sid, CancelToken cancel) async {
-    if (sid.isEmpty) throw const NasNotice('登录已失效，请重新登录');
+    if (sid.isEmpty) throw const SessionExpiredException();
+    try {
+      await _checkSessionOnce(server, sid, cancel);
+    } catch (e) {
+      if (cancel.isCancelled || !isTransientNetworkError(e)) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (cancel.isCancelled) rethrow;
+      await _checkSessionOnce(server, sid, cancel);
+    }
+  }
+
+  Future<void> _checkSessionOnce(
+      String server, String sid, CancelToken cancel) async {
     for (final (api, method, version) in const [
       ('SYNO.Core.System', 'info', '3'),
       ('SYNO.FileStation.Info', 'get', '2'),
@@ -21,7 +37,8 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
         options: Options(
             contentType: Headers.formUrlEncodedContentType,
             followRedirects: false,
-            receiveTimeout: const Duration(seconds: 6)),
+            persistentConnection: false,
+            receiveTimeout: const Duration(seconds: 10)),
       );
       final body = response.data;
       if (body is! Map) break;
@@ -29,9 +46,9 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
       final error = body['error'];
       final code = error is Map ? int.tryParse(error['code'].toString()) : null;
       if (SynologyErrorHelper.isSessionExpired(code ?? -1)) {
-        throw const NasNotice('登录已失效，请重新登录');
+        throw const SessionExpiredException();
       }
-      if (code == 105 || code == 1006) return;
+      if (code == 105 || code == 1006 || code == 401) return;
       if (!const {102, 103, 104}.contains(code)) break;
     }
     throw const NasNotice('无法确认登录状态，请核对 DSM 地址和端口后重新登录');
@@ -42,11 +59,13 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
     String server,
     Map<String, String> fields, {
     String? token,
+    CancelToken? cancelToken,
   }) async {
     final base = _normalizeServer(server);
     final url = '$base/webapi/${_authPaths[base] ?? 'auth.cgi'}';
     final response = await _dio.post(
       WebProxyHelper.wrapIfWeb(url),
+      cancelToken: cancelToken,
       data: {'api': 'SYNO.API.Auth', ...fields},
       options: Options(
         followRedirects: false,
@@ -66,19 +85,25 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
     required String password,
     required String session,
     String? deviceId,
+    CancelToken? cancelToken,
   }) async {
-    final result = await _authRequest(server, {
-      'version': '3',
-      'method': 'login',
-      'account': username,
-      'passwd': password,
-      'session': session,
-      'format': 'sid',
-      if (deviceId != null) ...{
-        'device_id': deviceId,
-        'device_name': 'MySynologyApp',
-      },
-    });
+    final version =
+        (_authVersions[_normalizeServer(server)] ?? 0) >= 6 ? '6' : '3';
+    final result = await _authRequest(
+        server,
+        {
+          'version': version,
+          'method': 'login',
+          'account': username,
+          'passwd': password,
+          'session': session,
+          'format': 'sid',
+          if (deviceId != null) ...{
+            'device_id': deviceId,
+            'device_name': 'MySynologyApp',
+          },
+        },
+        cancelToken: cancelToken);
 
     if (result['success'] == true) {
       return {'sid': result['data']['sid']};
@@ -117,11 +142,14 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
     required String session,
     required String deviceName,
     bool enableDeviceToken = false,
+    CancelToken? cancelToken,
   }) async {
+    final version =
+        (_authVersions[_normalizeServer(server)] ?? 0) >= 6 ? '6' : '3';
     final result = await _authRequest(
         server,
         {
-          'version': '3',
+          'version': version,
           'method': 'login',
           'account': username,
           'passwd': password,
@@ -133,7 +161,8 @@ mixin _SynologyAuthApiMixin on _SynologyApiBase {
             'device_name': deviceName,
           },
         },
-        token: token);
+        token: token,
+        cancelToken: cancelToken);
     if (result['success'] != true) {
       final code = result['error']?['code'];
       if (const {402, 404, 406, 407}.contains(code)) {

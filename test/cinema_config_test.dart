@@ -164,4 +164,18 @@ void main() {
     await config.save(conflict);
     expect((await config.load()).single.conflict, isFalse);
   });
+  test('缺失来源仅管理员可移除，拒绝访问时隐藏', () async {
+    await config.save(source());
+    station.dirs.remove('/video');
+    station.manager = false;
+    expect(await config.load(), isEmpty);
+    station.manager = true;
+    final missing = (await config.load()).single;
+    station.denied = '/video';
+    expect(await config.load(), isEmpty);
+    await expectLater(config.save(missing, remove: true), throwsA(anything));
+    station.denied = null;
+    await config.save(missing, remove: true);
+    expect(await config.load(), isEmpty);
+  });
 }

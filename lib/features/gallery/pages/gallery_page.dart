@@ -106,6 +106,9 @@ class GalleryPageState extends State<GalleryPage>
 
   final _surfaceKey = GlobalKey();
   _PhotoDrag? _drag;
+  // 首次滑选松手后再折叠工具栏，保持手指下的照片位置。
+  bool get _showBrowseBars =>
+      !_isMultiSelectMode || _drag?.before.isEmpty == true;
   late final Ticker _edgeTicker = createTicker(_scrollFrame);
   Duration _lastFrame = Duration.zero;
 
@@ -322,7 +325,7 @@ class GalleryPageState extends State<GalleryPage>
           body: Column(
             children: [
               _buildHeader(context, state),
-              if (!_isMultiSelectMode) _buildTabBar(context),
+              if (_showBrowseBars) _buildTabBar(context),
               Expanded(
                 child: _dragSurface(TabBarView(
                   controller: _tabController,
@@ -509,7 +512,8 @@ class GalleryPageState extends State<GalleryPage>
     // 多选模式：显示已选数量，并提供退出 / 全选
     if (_isMultiSelectMode) {
       return Container(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+        constraints: const BoxConstraints(minHeight: 76),
         child: Row(
           children: [
             IconButton(
@@ -570,37 +574,46 @@ class GalleryPageState extends State<GalleryPage>
   }
 
   Widget _buildTabBar(BuildContext context) {
-    final theme = Theme.of(context);
-    return GlassPanel(
-        radius: 28,
-        margin: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-        padding: const EdgeInsets.all(4),
-        child: TabBar(
-            controller: _tabController,
-            dividerHeight: 0,
-            indicatorSize: TabBarIndicatorSize.tab,
-            labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-            splashBorderRadius: BorderRadius.circular(20),
-            labelColor: theme.colorScheme.primary,
-            unselectedLabelColor: theme.colorScheme.onSurface,
-            labelStyle:
-                const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            indicator: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                color: isNight(context) ? Colors.white12 : Colors.white,
-                boxShadow: const [
-                  BoxShadow(
-                      color: Colors.black12,
-                      blurRadius: 4,
-                      offset: Offset(0, 1))
-                ]),
-            tabs: [
-              for (final label in ['照片', '相册', '文件夹', '共享'])
-                Tab(
-                    height: 40,
-                    child: FittedBox(
-                        fit: BoxFit.scaleDown, child: Text(context.tr(label))))
-            ]));
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: GlassLayout.gutter),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        GlassSegments<int>(
+          groupValue: _tab == 0 ? 0 : 1,
+          children: {
+            0: Text(context.english ? 'Timeline' : '时间线'),
+            1: Text(context.english ? 'Collections' : '合集'),
+          },
+          onValueChanged: (index) {
+            if (index != null) _tabController.animateTo(index);
+          },
+        ),
+        if (_tab != 0)
+          Row(children: [
+            for (final (index, label) in const [
+              (1, '相册'),
+              (2, '文件夹'),
+              (3, '共享')
+            ])
+              Expanded(
+                  child: Semantics(
+                selected: _tab == index,
+                child: TextButton(
+                  onPressed: () => _tabController.animateTo(index),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _tab == index
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                    textStyle: TextStyle(
+                        fontWeight:
+                            _tab == index ? FontWeight.w700 : FontWeight.w400),
+                  ),
+                  child: Text(context.tr(label)),
+                ),
+              )),
+          ]),
+      ]),
+    );
   }
 
   Widget _buildPhotosTab(BuildContext context, GalleryState state) {
@@ -642,7 +655,7 @@ class GalleryPageState extends State<GalleryPage>
       // 根据视图模式分发：天 / 月 / 年
       return Column(
         children: [
-          _buildViewModeSwitcher(context, state.viewMode),
+          if (_showBrowseBars) _buildViewModeSwitcher(context, state.viewMode),
           Expanded(
             child: switch (state.viewMode) {
               'month' => _buildMonthView(context, state),

@@ -1,0 +1,329 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="936" viewBox="0 0 1250 936" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, Arial, sans-serif">
+<title>套件中心界面提案 · 示例数据</title>
+<defs>
+<linearGradient id="glass" x2=".3" y2="1">
+<stop stop-color="#ffffff" stop-opacity=".96"/>
+<stop offset="1" stop-color="#eef4fc" stop-opacity=".94"/>
+</linearGradient>
+<linearGradient id="smoke" x2=".5" y2="1">
+<stop stop-color="#484d59" stop-opacity=".94"/>
+<stop offset="1" stop-color="#272933" stop-opacity=".96"/>
+</linearGradient>
+<linearGradient id="shine" x2=".45" y2="1">
+<stop stop-color="#fff" stop-opacity=".28"/>
+<stop offset="1" stop-color="#fff" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="ocean" x2="1" y2=".2">
+<stop stop-color="#ebf5ff"/>
+<stop offset="1" stop-color="#a4dbff"/>
+</linearGradient>
+<filter id="shade" x="-35%" y="-60%" width="170%" height="220%">
+<feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#0d203e" flood-opacity=".13"/>
+</filter>
+<clipPath id="banner">
+<rect x="18" y="141" width="334" height="144" rx="22"/>
+</clipPath>
+</defs>
+<rect x="0" y="0" width="1250" height="936" rx="0" fill="#e4e9f1" />
+<text x="42" y="46" font-size="13" font-weight="700" fill="#49617f" text-anchor="start">MY SYNOLOGY   /   01    PACKAGE CENTER</text>
+<text x="41" y="86" font-size="30" font-weight="760" fill="#131821" text-anchor="start">套件中心</text>
+<text x="1209" y="82" font-size="15" font-weight="550" fill="#646c7d" text-anchor="end">界面提案    /    模拟数据    ·    2026.12.30</text>
+<g transform="translate(41 112) scale(1)">
+<rect x="0" y="0" width="370" height="760" rx="34" fill="#ffffff" filter="url(#shade)"/>
+<rect x="18" y="24" width="40" height="40" rx="20" fill="url(#glass)" stroke="#fff" stroke-width="1" filter="url(#shade)"/>
+<g transform="translate(39 44) scale(1)">
+<path d="M3 -8L-5 0L3 8" stroke="#131821" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="185" y="51" font-size="20" font-weight="720" fill="#131821" text-anchor="middle">套件中心</text>
+<rect x="271" y="24" width="81" height="40" rx="20" fill="url(#glass)" stroke="#fff" stroke-width="1" filter="url(#shade)"/>
+<circle cx="291" cy="43" r="7" fill="none" stroke="#131821" stroke-width="2"/>
+<path d="M296 48l5 5" stroke="#131821" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="325" cy="44" r="1.8" fill="#131821" />
+<circle cx="332" cy="44" r="1.8" fill="#131821" />
+<circle cx="339" cy="44" r="1.8" fill="#131821" />
+<text x="18" y="103" font-size="14" font-weight="700" fill="#0668d5" text-anchor="start">全部</text>
+<rect x="24" y="114" width="16" height="3.8" rx="2" fill="#0668d5" />
+<text x="70" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">最新发布</text>
+<text x="146" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">影音娱乐</text>
+<text x="223" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">备份</text>
+<text x="274" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">实用工具</text>
+<rect x="0" y="124" width="370" height="1" rx="0" fill="#e6e9ef" />
+<g clip-path="url(#banner)">
+<rect x="18" y="141" width="334" height="144" rx="22" fill="url(#ocean)" />
+<g transform="translate(165 226) scale(1)">
+<path d="M0 52C40 50 50 33 77 36S117 5 151 8S185 22 199 2V60H0Z" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" fill="#88d4ff"/>
+</g>
+<g transform="translate(184 244) scale(1)">
+<path d="M0 52C40 50 50 33 77 36S117 5 151 8S185 22 199 2V60H0Z" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" fill="#59aeff"/>
+</g>
+<g transform="translate(242 158) scale(1)">
+<g transform="translate(0 0) scale(1.65)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#1774e3" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M11 16L22 10L33 16V28L22 34L11 28Z M11 16L22 22L33 16 M22 22V34" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+</g>
+<g transform="translate(214 194) scale(1)">
+<g transform="translate(0 0) scale(1.18)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#6560d5" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M9 16L22 9L35 16L22 23Z M9 22L22 29L35 22 M9 28L22 35L35 28" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+</g>
+<text x="37" y="172" font-size="13" font-weight="600" fill="#245da6" text-anchor="start">容器工具</text>
+<text x="37" y="202" font-size="23" font-weight="750" fill="#0b305e" text-anchor="start">Container</text>
+<text x="37" y="226" font-size="23" font-weight="750" fill="#0b305e" text-anchor="start">Manager</text>
+<text x="38" y="263" font-size="14" font-weight="650" fill="#095cac" text-anchor="start">打开 Docker  →</text>
+</g>
+<rect x="18" y="295" width="161" height="69" rx="16" fill="#e1edff" />
+<rect x="190" y="295" width="162" height="69" rx="16" fill="#e7e4ff" />
+<g transform="translate(128 313) scale(0.75)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#1989e4" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M9 14Q9 12 12 12H32Q35 12 35 15V30Q35 32 32 32H12Q9 32 9 29Z M10 27L17 20L24 27L29 22L35 28" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="26" cy="18" r="2.7" fill="white" />
+</g>
+<g transform="translate(302 313) scale(0.75)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#7156e8" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M16 29V14L31 10V25 M16 18L31 14" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="12.5" cy="29" r="4.8" fill="white" />
+<circle cx="27.5" cy="26" r="4.8" fill="white" />
+</g>
+<text x="33" y="324" font-size="16" font-weight="700" fill="#164678" text-anchor="start">相册</text>
+<text x="33" y="345" font-size="12" font-weight="500" fill="#42668c" text-anchor="start">浏览照片</text>
+<text x="205" y="324" font-size="16" font-weight="700" fill="#493684" text-anchor="start">音乐</text>
+<text x="205" y="345" font-size="12" font-weight="500" fill="#635c94" text-anchor="start">打开曲库</text>
+<text x="19" y="402" font-size="17" font-weight="700" fill="#131821" text-anchor="start">群晖官方</text>
+<rect x="97" y="381" width="39" height="31" rx="16" fill="#f4f4f8" />
+<text x="116.5" y="402" font-size="13" font-weight="650" fill="#646c7d" text-anchor="middle">6</text>
+<g transform="translate(19 429) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#0975f5" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M11 16L22 10L33 16V28L22 34L11 28Z M11 16L22 22L33 16 M22 22V34" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="76" y="446" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Container Manager</text>
+<text x="76" y="468" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">容器工具</text>
+<rect x="284" y="436" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="457" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">打开</text>
+<g transform="translate(19 495) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#149c87" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M9 14Q9 12 12 12H32Q35 12 35 15V30Q35 32 32 32H12Q9 32 9 29Z M10 27L17 20L24 27L29 22L35 28" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="26" cy="18" r="2.7" fill="white" />
+</g>
+<text x="76" y="512" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Synology Photos</text>
+<text x="76" y="534" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">摄影与备份</text>
+<rect x="284" y="502" width="64" height="31" rx="16" fill="#dcf5ec" />
+<text x="316" y="523" font-size="13" font-weight="650" fill="#00775a" text-anchor="middle">更新说明</text>
+<g transform="translate(19 561) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#7156e8" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M16 29V14L31 10V25 M16 18L31 14" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="12.5" cy="29" r="4.8" fill="white" />
+<circle cx="27.5" cy="26" r="4.8" fill="white" />
+</g>
+<text x="76" y="578" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Audio Station</text>
+<text x="76" y="600" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">影音娱乐</text>
+<rect x="284" y="568" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="589" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">打开</text>
+<g transform="translate(19 627) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#ff9542" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M22 9V27 M14 20L22 28L30 20 M10 29V34H34V29" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="76" y="644" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Download Station</text>
+<text x="76" y="666" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">下载</text>
+<rect x="284" y="634" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="655" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">详情</text>
+<rect x="20" y="668" width="330" height="66" rx="33" fill="url(#glass)" stroke="#fff" stroke-width="1" filter="url(#shade)"/>
+<rect x="26" y="674" width="159" height="54" rx="27" fill="#e4f0ff" />
+<g transform="translate(58 692) scale(1)">
+<rect x="0" y="0" width="8" height="8" rx="2" fill="#0668d5" />
+<rect x="10" y="0" width="8" height="8" rx="2" fill="#0668d5" />
+<rect x="0" y="10" width="8" height="8" rx="2" fill="#0668d5" />
+<rect x="10" y="10" width="8" height="8" rx="2" fill="#0668d5" />
+</g>
+<text x="84" y="707" font-size="15" font-weight="650" fill="#0668d5" text-anchor="start">全部套件</text>
+<g transform="translate(222 691) scale(1)">
+<path d="M0 5H20V20H0Z M3 1H17 M7 10H13" stroke="#646c7d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="251" y="707" font-size="15" font-weight="650" fill="#646c7d" text-anchor="start">已安装</text>
+<circle cx="308" cy="689" r="9" fill="#ef4c4c" />
+<text x="308" y="693" font-size="11" font-weight="700" fill="white" text-anchor="middle">2</text>
+<rect x="136" y="748" width="98" height="4" rx="2" fill="#aab0ba" />
+</g>
+<text x="226" y="909" font-size="16" font-weight="600" fill="#314664" text-anchor="middle">全部套件</text>
+<g transform="translate(440 112) scale(1)">
+<rect x="0" y="0" width="370" height="760" rx="34" fill="#ffffff" filter="url(#shade)"/>
+<rect x="18" y="24" width="40" height="40" rx="20" fill="url(#glass)" stroke="#fff" stroke-width="1" filter="url(#shade)"/>
+<g transform="translate(39 44) scale(1)">
+<path d="M3 -8L-5 0L3 8" stroke="#131821" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="185" y="51" font-size="20" font-weight="720" fill="#131821" text-anchor="middle">套件中心</text>
+<rect x="271" y="24" width="81" height="40" rx="20" fill="url(#glass)" stroke="#fff" stroke-width="1" filter="url(#shade)"/>
+<circle cx="291" cy="43" r="7" fill="none" stroke="#131821" stroke-width="2"/>
+<path d="M296 48l5 5" stroke="#131821" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="325" cy="44" r="1.8" fill="#131821" />
+<circle cx="332" cy="44" r="1.8" fill="#131821" />
+<circle cx="339" cy="44" r="1.8" fill="#131821" />
+<text x="18" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">全部</text>
+<text x="70" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">最新发布</text>
+<text x="146" y="103" font-size="14" font-weight="700" fill="#0668d5" text-anchor="start">影音娱乐</text>
+<rect x="166" y="114" width="16" height="3.8" rx="2" fill="#0668d5" />
+<text x="223" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">备份</text>
+<text x="274" y="103" font-size="14" font-weight="500" fill="#646c7d" text-anchor="start">实用工具</text>
+<rect x="0" y="124" width="370" height="1" rx="0" fill="#e6e9ef" />
+<text x="19" y="168" font-size="17" font-weight="700" fill="#131821" text-anchor="start">群晖官方</text>
+<rect x="97" y="147" width="39" height="31" rx="16" fill="#f4f4f8" />
+<text x="116.5" y="168" font-size="13" font-weight="650" fill="#646c7d" text-anchor="middle">2</text>
+<g transform="translate(19 195) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#7156e8" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M16 29V14L31 10V25 M16 18L31 14" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="12.5" cy="29" r="4.8" fill="white" />
+<circle cx="27.5" cy="26" r="4.8" fill="white" />
+</g>
+<text x="76" y="212" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Audio Station</text>
+<text x="76" y="234" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">影音娱乐</text>
+<rect x="284" y="202" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="223" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">打开</text>
+<g transform="translate(19 267) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#0975f5" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M11 15Q11 10 16 10H28Q33 10 33 15V29Q33 34 28 34H16Q11 34 11 29Z" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M19 16V28L28 22Z" stroke="white" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="white"/>
+</g>
+<text x="76" y="284" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Media Server</text>
+<text x="76" y="306" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">影音娱乐</text>
+<rect x="284" y="274" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="295" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">详情</text>
+<text x="19" y="372" font-size="17" font-weight="700" fill="#131821" text-anchor="start">社区来源</text>
+<rect x="97" y="351" width="39" height="31" rx="16" fill="#f4f4f8" />
+<text x="116.5" y="372" font-size="13" font-weight="650" fill="#646c7d" text-anchor="middle">2</text>
+<g transform="translate(19 400) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#169785" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M11 15Q11 10 16 10H28Q33 10 33 15V29Q33 34 28 34H16Q11 34 11 29Z" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M19 16V28L28 22Z" stroke="white" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="white"/>
+</g>
+<text x="76" y="417" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Media Library</text>
+<text x="76" y="439" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">影音娱乐</text>
+<rect x="284" y="407" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="428" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">详情</text>
+<g transform="translate(19 472) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#7166bf" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M11 32V12H33V32Z M16 18L21 22L16 26 M24 26H29" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="76" y="489" font-size="15.5" font-weight="650" fill="#131821" text-anchor="start">Audio Tools</text>
+<text x="76" y="511" font-size="12.5" font-weight="500" fill="#646c7d" text-anchor="start">影音娱乐</text>
+<rect x="284" y="479" width="64" height="31" rx="16" fill="#e4f0ff" />
+<text x="316" y="500" font-size="13" font-weight="650" fill="#0668d5" text-anchor="middle">详情</text>
+<text x="21" y="573" font-size="13" font-weight="500" fill="#646c7d" text-anchor="start">这里只显示当前 NAS 返回的套件来源。</text>
+<rect x="20" y="668" width="330" height="66" rx="33" fill="url(#glass)" stroke="#fff" stroke-width="1" filter="url(#shade)"/>
+<rect x="26" y="674" width="159" height="54" rx="27" fill="#e4f0ff" />
+<g transform="translate(58 692) scale(1)">
+<rect x="0" y="0" width="8" height="8" rx="2" fill="#0668d5" />
+<rect x="10" y="0" width="8" height="8" rx="2" fill="#0668d5" />
+<rect x="0" y="10" width="8" height="8" rx="2" fill="#0668d5" />
+<rect x="10" y="10" width="8" height="8" rx="2" fill="#0668d5" />
+</g>
+<text x="84" y="707" font-size="15" font-weight="650" fill="#0668d5" text-anchor="start">全部套件</text>
+<g transform="translate(222 691) scale(1)">
+<path d="M0 5H20V20H0Z M3 1H17 M7 10H13" stroke="#646c7d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="251" y="707" font-size="15" font-weight="650" fill="#646c7d" text-anchor="start">已安装</text>
+<circle cx="308" cy="689" r="9" fill="#ef4c4c" />
+<text x="308" y="693" font-size="11" font-weight="700" fill="white" text-anchor="middle">2</text>
+<rect x="136" y="748" width="98" height="4" rx="2" fill="#aab0ba" />
+</g>
+<text x="625" y="909" font-size="16" font-weight="600" fill="#314664" text-anchor="middle">分类浏览</text>
+<g transform="translate(839 112) scale(1)">
+<rect x="0" y="0" width="370" height="760" rx="34" fill="#29292d" filter="url(#shade)"/>
+<rect x="18" y="24" width="40" height="40" rx="20" fill="url(#smoke)" stroke="#626977" stroke-width="1" filter="url(#shade)"/>
+<g transform="translate(39 44) scale(1)">
+<path d="M3 -8L-5 0L3 8" stroke="#f7f8ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="185" y="51" font-size="20" font-weight="720" fill="#f7f8ff" text-anchor="middle">已安装</text>
+<rect x="271" y="24" width="81" height="40" rx="20" fill="url(#smoke)" stroke="#626977" stroke-width="1" filter="url(#shade)"/>
+<circle cx="291" cy="43" r="7" fill="none" stroke="#f7f8ff" stroke-width="2"/>
+<path d="M296 48l5 5" stroke="#f7f8ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="325" cy="44" r="1.8" fill="#f7f8ff" />
+<circle cx="332" cy="44" r="1.8" fill="#f7f8ff" />
+<circle cx="339" cy="44" r="1.8" fill="#f7f8ff" />
+<text x="18" y="103" font-size="14" font-weight="700" fill="#7bbcff" text-anchor="start">全部</text>
+<rect x="24" y="114" width="16" height="3.8" rx="2" fill="#7bbcff" />
+<text x="76" y="103" font-size="14" font-weight="500" fill="#adb3c0" text-anchor="start">可更新 2</text>
+<text x="160" y="103" font-size="14" font-weight="500" fill="#adb3c0" text-anchor="start">运行中</text>
+<text x="234" y="103" font-size="14" font-weight="500" fill="#adb3c0" text-anchor="start">已停止</text>
+<text x="308" y="103" font-size="14" font-weight="500" fill="#adb3c0" text-anchor="start">常用</text>
+<rect x="0" y="124" width="370" height="1" rx="0" fill="#414148" />
+<text x="19" y="162" font-size="18" font-weight="700" fill="#f7f8ff" text-anchor="start">有可用更新 · 2</text>
+<text x="350" y="162" font-size="13" font-weight="500" fill="#adb3c0" text-anchor="end">刚刚核对</text>
+<g transform="translate(19 188) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#149c87" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M9 14Q9 12 12 12H32Q35 12 35 15V30Q35 32 32 32H12Q9 32 9 29Z M10 27L17 20L24 27L29 22L35 28" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="26" cy="18" r="2.7" fill="white" />
+</g>
+<text x="76" y="205" font-size="15.5" font-weight="650" fill="#f7f8ff" text-anchor="start">Synology Photos</text>
+<text x="76" y="227" font-size="12.5" font-weight="500" fill="#adb3c0" text-anchor="start">群晖官方</text>
+<rect x="284" y="195" width="64" height="31" rx="16" fill="#163e38" />
+<text x="316" y="216" font-size="13" font-weight="650" fill="#49ddb6" text-anchor="middle">更新说明</text>
+<text x="20" y="261" font-size="14" font-weight="600" fill="#f7f8ff" text-anchor="start">1.7.0  →  1.7.1</text>
+<text x="349" y="261" font-size="13" font-weight="500" fill="#adb3c0" text-anchor="end">12 月 26 日</text>
+<text x="20" y="285" font-size="14" font-weight="500" fill="#adb3c0" text-anchor="start">改善大量照片同步时的浏览体验。</text>
+<rect x="20" y="306" width="330" height="1" rx="0" fill="#414148" />
+<g transform="translate(19 329) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#ed792b" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M9 16L22 9L35 16L22 23Z M9 22L22 29L35 22 M9 28L22 35L35 28" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="76" y="346" font-size="15.5" font-weight="650" fill="#f7f8ff" text-anchor="start">Hyper Backup</text>
+<text x="76" y="368" font-size="12.5" font-weight="500" fill="#adb3c0" text-anchor="start">群晖官方</text>
+<rect x="284" y="336" width="64" height="31" rx="16" fill="#163e38" />
+<text x="316" y="357" font-size="13" font-weight="650" fill="#49ddb6" text-anchor="middle">更新说明</text>
+<text x="20" y="402" font-size="14" font-weight="600" fill="#f7f8ff" text-anchor="start">4.1.1  →  4.1.2</text>
+<text x="349" y="402" font-size="13" font-weight="500" fill="#adb3c0" text-anchor="end">12 月 24 日</text>
+<text x="20" y="426" font-size="14" font-weight="500" fill="#adb3c0" text-anchor="start">修复部分备份任务进度显示不完整的问题。</text>
+<text x="19" y="488" font-size="18" font-weight="700" fill="#f7f8ff" text-anchor="start">其他已安装</text>
+<text x="350" y="488" font-size="13" font-weight="500" fill="#adb3c0" text-anchor="end">按名称排序</text>
+<g transform="translate(19 514) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#7156e8" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M16 29V14L31 10V25 M16 18L31 14" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="12.5" cy="29" r="4.8" fill="white" />
+<circle cx="27.5" cy="26" r="4.8" fill="white" />
+</g>
+<text x="76" y="531" font-size="15.5" font-weight="650" fill="#f7f8ff" text-anchor="start">Audio Station</text>
+<text x="76" y="553" font-size="12.5" font-weight="500" fill="#adb3c0" text-anchor="start">运行中 · 常用</text>
+<rect x="284" y="521" width="64" height="31" rx="16" fill="#293e57" />
+<text x="316" y="542" font-size="13" font-weight="650" fill="#7bbcff" text-anchor="middle">打开</text>
+<g transform="translate(19 581) scale(1)">
+<rect x="0" y="0" width="44" height="44" rx="12" fill="#0975f5" />
+<rect x="0" y="0" width="44" height="44" rx="12" fill="url(#shine)" />
+<path d="M11 16L22 10L33 16V28L22 34L11 28Z M11 16L22 22L33 16 M22 22V34" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="76" y="598" font-size="15.5" font-weight="650" fill="#f7f8ff" text-anchor="start">Container Manager</text>
+<text x="76" y="620" font-size="12.5" font-weight="500" fill="#adb3c0" text-anchor="start">运行中</text>
+<rect x="284" y="588" width="64" height="31" rx="16" fill="#293e57" />
+<text x="316" y="609" font-size="13" font-weight="650" fill="#7bbcff" text-anchor="middle">打开</text>
+<rect x="20" y="668" width="330" height="66" rx="33" fill="url(#smoke)" stroke="#626977" stroke-width="1" filter="url(#shade)"/>
+<rect x="185" y="674" width="159" height="54" rx="27" fill="#293e57" />
+<g transform="translate(58 692) scale(1)">
+<rect x="0" y="0" width="8" height="8" rx="2" fill="#adb3c0" />
+<rect x="10" y="0" width="8" height="8" rx="2" fill="#adb3c0" />
+<rect x="0" y="10" width="8" height="8" rx="2" fill="#adb3c0" />
+<rect x="10" y="10" width="8" height="8" rx="2" fill="#adb3c0" />
+</g>
+<text x="84" y="707" font-size="15" font-weight="650" fill="#adb3c0" text-anchor="start">全部套件</text>
+<g transform="translate(222 691) scale(1)">
+<path d="M0 5H20V20H0Z M3 1H17 M7 10H13" stroke="#7bbcff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="251" y="707" font-size="15" font-weight="650" fill="#7bbcff" text-anchor="start">已安装</text>
+<circle cx="308" cy="689" r="9" fill="#ef4c4c" />
+<text x="308" y="693" font-size="11" font-weight="700" fill="white" text-anchor="middle">2</text>
+<rect x="136" y="748" width="98" height="4" rx="2" fill="#878b92" />
+</g>
+<text x="1024" y="909" font-size="16" font-weight="600" fill="#314664" text-anchor="middle">已安装与更新  ·  深色</text></svg>

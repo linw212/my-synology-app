@@ -57,7 +57,12 @@ class AudioStation {
 
   void close() {
     _cancel.cancel();
-    _pending.clear();
+    clearArtwork();
+  }
+
+  int get artworkBytes => _coverBytes;
+  void clearArtwork() {
+    if (_cancel.isCancelled) _pending.clear();
     _covers.clear();
     _coverBytes = 0;
   }
@@ -75,6 +80,14 @@ class AudioStation {
     }
     if (body['data'] is! Map) throw const FormatException();
     return body['data'] as Map;
+  }
+
+  Future<void>? _discovery;
+
+  Future<void> ensureReady({bool refresh = false}) {
+    if (_discovery != null) return _discovery!;
+    if (!refresh && _services.isNotEmpty) return Future.value();
+    return _discovery = _discover().whenComplete(() => _discovery = null);
   }
 
   Future<void> _discover() async {
@@ -128,7 +141,7 @@ class AudioStation {
   }
 
   Future<SongPage> songs(int offset, {int limit = 60}) async {
-    if (_services.isEmpty || offset == 0) await _discover();
+    await ensureReady(refresh: offset == 0);
     final args = _params('Song', 'list', {
       'limit': limit,
       'offset': offset,
@@ -165,7 +178,7 @@ class AudioStation {
 
   // One session owns the artwork cache. Coalesce album, row and player requests.
   Future<Uint8List?> cover(String id) {
-    if (_cancel.isCancelled || !_services.containsKey('Cover')) {
+    if (_cancel.isCancelled) {
       return Future.value();
     }
     final cached = _covers.remove(id);
@@ -190,8 +203,9 @@ class AudioStation {
   }
 
   Future<Uint8List?> _fetchCover(String id) async {
-    if (!_services.containsKey('Cover')) return null;
     try {
+      await ensureReady();
+      if (_cancel.isCancelled || !_services.containsKey('Cover')) return null;
       final reply = await _dio.get<List<int>>(_url('Cover'),
           queryParameters: _params('Cover', 'getsongcover', {'id': id}),
           cancelToken: _cancel,

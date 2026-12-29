@@ -48,7 +48,7 @@ Future<void> gallery(WidgetTester tester,
       home: BlocProvider.value(value: bloc, child: const GalleryPage())));
   await tester.pumpAndSettle();
   if (mode == 'album') {
-    await tester.tap(find.text('相册'));
+    await tester.tap(find.text('合集'));
     await tester.pumpAndSettle();
     bloc.add(GalleryOpenAlbum(albumId: '1', albumName: 'album1'));
   } else if (mode == 'search') {
@@ -67,6 +67,48 @@ Future<TestGesture> hold(WidgetTester tester, int id) async {
 }
 
 void main() {
+  for (final mode in ['day', 'album']) {
+    testWidgets('首次长按轻微移动不改变网格位置或误选 $mode', (t) async {
+      await gallery(t, mode);
+      final at = t.getCenter(photo(1));
+      final drag = await hold(t, 1);
+      expect(t.getCenter(photo(1)), at);
+      await drag.moveBy(const Offset(4, 0));
+      await t.pump();
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(find.text('已选择 1 项'), findsOneWidget);
+    });
+  }
+
+  testWidgets('时间线切换合集，多选时最后一行位于操作栏上方', (tester) async {
+    await gallery(tester);
+    expect(find.text('时间线'), findsOneWidget);
+    await tester.tap(find.text('合集'));
+    await tester.pumpAndSettle();
+    for (final label in ['相册', '文件夹', '共享']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('时间线'));
+    await tester.pumpAndSettle();
+    await tester.longPress(photo(1));
+    await tester.pumpAndSettle();
+    expect(find.text('合集'), findsNothing);
+    final position = Scrollable.of(tester.element(photo(1))).position;
+    for (var i = 0; i < 3; i++) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    expect(tester.getBottomLeft(photo(80)).dy,
+        lessThan(tester.getTopLeft(find.text('删除')).dy));
+    await tester.tap(find.byTooltip(
+        MaterialLocalizations.of(tester.element(photo(80)))
+            .closeButtonTooltip));
+    await tester.pumpAndSettle();
+    expect(find.text('合集'), findsOneWidget);
+    expect(find.text('删除'), findsNothing);
+  });
+
   for (final mode in ['day', 'month', 'year', 'album', 'search']) {
     testWidgets('$mode 长按滑选可跨行或跨组，回滑时保留原选项', (tester) async {
       await gallery(tester, mode);
@@ -202,6 +244,8 @@ void main() {
       }
       final end = position.pixels;
       await tester.pump(const Duration(milliseconds: 300));
+      // 工具栏折叠后新露出的缩略图会调度零延迟请求。
+      await tester.pumpAndSettle();
       expect(position.pixels, end);
     });
   }

@@ -8,6 +8,8 @@ import 'package:video_player/video_player.dart';
 
 import '../../app/l10n.dart';
 import '../../core/gallery/stream_source.dart';
+import '../../core/cinema/playback_session.dart';
+import '../../core/cinema/video_station.dart';
 import '../../shared/widgets/glass.dart';
 
 ClosedCaptionFile? cinemaCaptions(List<int> bytes) {
@@ -27,19 +29,37 @@ class CinemaPlayer extends StatefulWidget {
   const CinemaPlayer(
       {super.key,
       required this.title,
-      required this.url,
+      this.url,
+      this.openStream,
       required this.startMs,
       required this.onProgress,
       this.subtitle,
+      this.listSubtitles,
+      this.readSubtitle,
+      this.beforePlay,
       this.nextTitle,
+      this.autoNext = true,
       this.onNext,
       this.revalidate,
-      this.createController});
-  final String title, url;
+      this.createController,
+      this.qualities = const [],
+      this.openQuality,
+      this.listCastDevices})
+      : assert((url != null) != (openStream != null || openQuality != null));
+  final String title;
+  final String? url;
+  final Future<VideoStream> Function()? openStream;
+  final List<VideoQuality> qualities;
+  final Future<VideoStream> Function(VideoQuality quality)? openQuality;
+  final Future<List<VideoRow>> Function()? listCastDevices;
   final int startMs;
   final void Function(int positionMs, int durationMs) onProgress;
   final Future<Uint8List>? subtitle;
+  final Future<Map<int, String>> Function()? listSubtitles;
+  final Future<Uint8List> Function(int id)? readSubtitle;
+  final VoidCallback? beforePlay;
   final String? nextTitle;
+  final bool autoNext;
   final VoidCallback? onNext;
   final Future<bool> Function()? revalidate;
   final VideoPlayerController Function()? createController;
@@ -50,10 +70,12 @@ class CinemaPlayer extends StatefulWidget {
 
 class _CinemaPlayerState extends State<CinemaPlayer>
     with WidgetsBindingObserver {
+  static const _pipChannel = MethodChannel('me.linwan.synology/cinemaPip');
+  static _CinemaPlayerState? _pipOwner;
   VideoPlayerController? _player;
-  StreamSource? _source;
+  PlaybackSession? _session;
   late final Future<ClosedCaptionFile?> _captions;
-  Timer? _hide, _save, _advance;
+  Timer? _hide, _save, _advance, _pipConfirmTimer;
   bool _ready = false,
       _failed = false,
       _visible = true,
@@ -63,11 +85,22 @@ class _CinemaPlayerState extends State<CinemaPlayer>
       _checking = false,
       _leaving = false,
       _finished = false;
+  bool _pipSupported = false,
+      _pipRequested = false,
+      _inPip = false,
+      _wasInPip = false,
+      _pipDismissed = false;
+  int _pipTicket = 0;
   bool _showCaptions = true, _captionError = false;
   List<VideoAudioTrack> _tracks = [];
+  Map<int, String> _subtitles = const {};
+  int? _selected;
+  int _subtitleTicket = 0;
   int? _preview;
   late int _resume;
   int _generation = 0, _validation = 0;
+  VideoQuality _quality = VideoQuality.raw;
+  bool _qualityFallbackAttempted = false;
 
   String tr(String zh, String en) => context.english ? en : zh;
 
@@ -77,7 +110,107 @@ class _CinemaPlayerState extends State<CinemaPlayer>
     WidgetsBinding.instance.addObserver(this);
     _resume = widget.startMs;
     _captions = _readCaptions();
+    if (!kIsWeb) {
+      _pipOwner = this;
+      _pipChannel.setMethodCallHandler(_onPipEvent);
+      unawaited(_checkPipSupport());
+    }
     _open();
+  }
+
+  Future<void> _checkPipSupport() async {
+    try {
+      final ok = await _pipChannel.invokeMethod<bool>('supported') ?? false;
+      if (mounted) setState(() => _pipSupported = ok);
+    } catch (_) {}
+  }
+
+  Future<void> _onPipEvent(MethodCall call) async {
+    if (call.method != 'exit' || !mounted || _pipDismissed) return;
+    if (!_inPip && !_pipRequested) return;
+    _progress(force: true);
+    _pipConfirmTimer?.cancel();
+    ++_pipTicket;
+    _inPip = false;
+    _pipRequested = false;
+    _player?.pause();
+    _wasInPip = true;
+    if (_background) {
+      setState(() {
+        _visible = true;
+        _locked = false;
+        _checking = widget.revalidate != null;
+      });
+    }
+  }
+
+  void _abortPendingPip() {
+    if (!mounted || !_pipRequested || _pipDismissed) return;
+    ++_pipTicket;
+    _pipRequested = false;
+    _player?.pause();
+    _progress(force: true);
+    setState(() {
+      _visible = true;
+      _locked = false;
+      _checking = widget.revalidate != null;
+    });
+  }
+
+  Future<void> _enterPip() async {
+    final player = _player;
+    if (kIsWeb ||
+        !_pipSupported ||
+        !_ready ||
+        player == null ||
+        _checking ||
+        _background ||
+        _leaving ||
+        _pipRequested ||
+        _inPip ||
+        _pipDismissed) {
+      return;
+    }
+    final size = player.value.size;
+    final raw =
+        (size.width > 0 && size.height > 0) ? size.width / size.height : 16 / 9;
+    final ratio = raw.clamp(1 / 2.39, 2.39).toDouble();
+    final ticket = ++_pipTicket;
+    _hide?.cancel();
+    _advance?.cancel();
+    setState(() {
+      _pipRequested = true;
+      _visible = false;
+      _locked = false;
+    });
+    bool entered = false;
+    try {
+      entered = await _pipChannel.invokeMethod<bool>('enter', ratio) ?? false;
+    } catch (_) {
+      entered = false;
+    }
+    _pipConfirmTimer?.cancel();
+    if (!mounted || ticket != _pipTicket || !_pipRequested) return;
+    if (entered) {
+      setState(() {
+        _pipRequested = false;
+        _inPip = true;
+        _wasInPip = true;
+        _visible = false;
+        _advance?.cancel();
+      });
+    } else {
+      setState(() {
+        _pipRequested = false;
+        _inPip = false;
+        _visible = true;
+      });
+      if (_background) {
+        _progress(force: true);
+        _player?.pause();
+        setState(() => _checking = widget.revalidate != null);
+      }
+    }
   }
 
   Future<ClosedCaptionFile?> _readCaptions() async {
@@ -92,26 +225,44 @@ class _CinemaPlayerState extends State<CinemaPlayer>
 
   Future<void> _open() async {
     final generation = ++_generation;
-    _release();
+    final previous = _release();
+    if (previous != null) await previous;
+    if (!mounted || generation != _generation) return;
+    final session = _session = PlaybackSession();
     _failed = _locked = _finished = false;
     _visible = true;
     _tracks = [];
+    _subtitles = const {};
+    _selected = null;
+    _subtitleTicket++;
     _preview = null;
     try {
       final factory = widget.createController;
+      final remote = widget.openQuality != null
+          ? await widget.openQuality!(_quality)
+          : (factory == null ? await widget.openStream?.call() : null);
+      if (!mounted || generation != _generation) {
+        await remote?.close();
+        return;
+      }
+      session.releaseRemote = remote?.close;
       final VideoPlayerController player;
       if (factory == null) {
-        final source = await StreamSource.open(widget.url);
+        final source = await StreamSource.open(
+          remote?.url ?? widget.url!,
+          hls: remote?.hls ?? false,
+        );
         if (!mounted || generation != _generation) {
           await source.close();
           return;
         }
-        _source = source;
+        session.releaseLocal = source.close;
         player = VideoPlayerController.networkUrl(source.uri,
             httpHeaders: source.headers);
       } else {
         player = factory();
       }
+      session.releasePlayer = player.dispose;
       _player = player;
       await player.initialize().timeout(const Duration(seconds: 30));
       if (_player != player) return;
@@ -123,12 +274,62 @@ class _CinemaPlayerState extends State<CinemaPlayer>
       player.addListener(_changed);
       _save = Timer.periodic(const Duration(seconds: 10), (_) => _progress());
       _loadOptions(player);
+      if (widget.listSubtitles != null) unawaited(_listRemote(player));
       _show();
-      if (!_background && !_checking && !_leaving) await player.play();
+      if (!_background && !_checking && !_leaving) {
+        widget.beforePlay?.call();
+        await player.play();
+      }
     } catch (_) {
       if (!mounted || generation != _generation) return;
       _release();
+      if (_quality != VideoQuality.raw && !_qualityFallbackAttempted) {
+        _qualityFallbackAttempted = true;
+        _quality = VideoQuality.raw;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('该片源不支持服务端转码，已切回原画',
+              'Server transcoding unavailable; switched back to original')),
+        ));
+        unawaited(_open());
+        return;
+      }
       setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _listRemote(VideoPlayerController player) async {
+    try {
+      final tracks = await widget.listSubtitles!();
+      if (mounted && player == _player) setState(() => _subtitles = tracks);
+    } catch (_) {
+      // Video playback is independent of subtitle availability.
+    }
+  }
+
+  Future<void> _chooseSubtitle(int? id) async {
+    final ticket = ++_subtitleTicket;
+    final player = _player;
+    if (player == null || _checking || _background) return;
+    _show();
+    setState(() {
+      _selected = id;
+      _showCaptions = false;
+    });
+    if (id == null) return;
+    bool stale() => !mounted || player != _player || ticket != _subtitleTicket;
+    try {
+      final bytes = await widget.readSubtitle!(id);
+      if (stale()) return;
+      final file = await compute(cinemaCaptions, bytes);
+      if (stale()) return;
+      if (file == null) throw const FormatException();
+      await player.setClosedCaptionFile(Future.value(file));
+      if (!stale()) setState(() => _showCaptions = true);
+    } catch (_) {
+      if (!mounted || stale()) return;
+      setState(() => _selected = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('字幕不可用', 'Subtitles unavailable'))));
     }
   }
 
@@ -152,10 +353,9 @@ class _CinemaPlayerState extends State<CinemaPlayer>
     }
   }
 
-  void _progress() {
+  void _progress({bool force = false}) {
     final v = _player?.value;
-    if (_checking ||
-        _background ||
+    if ((!force && (_checking || (_background && !_inPip))) ||
         !_ready ||
         v == null ||
         !v.isInitialized ||
@@ -178,7 +378,11 @@ class _CinemaPlayerState extends State<CinemaPlayer>
     if (v.isCompleted && !_finished) {
       _finished = true;
       _progress();
-      if (widget.onNext != null && !_background && !_checking) {
+      if (widget.autoNext &&
+          widget.onNext != null &&
+          !_background &&
+          !_checking &&
+          !_inPip) {
         _advance = Timer(const Duration(seconds: 5), _next);
       }
     }
@@ -204,9 +408,45 @@ class _CinemaPlayerState extends State<CinemaPlayer>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _progress();
-    _background = state != AppLifecycleState.resumed;
-    if (_background) {
+    if (state == AppLifecycleState.resumed) {
+      _pipConfirmTimer?.cancel();
+      if (_pipDismissed) {
+        final route = ModalRoute.of(context);
+        if (route != null && route.isActive) {
+          Navigator.of(context).removeRoute(route);
+        }
+        return;
+      }
+      _background = false;
+      if (_inPip || _pipRequested) {
+        _progress(force: true);
+        ++_pipTicket;
+        _inPip = false;
+        _pipRequested = false;
+        _wasInPip = false;
+        _player?.pause();
+        setState(() {
+          _visible = true;
+          _locked = false;
+          _checking = widget.revalidate != null;
+        });
+        if (_checking) _validate(++_validation);
+        return;
+      }
+      _wasInPip = false;
+      if (_checking) _validate(++_validation);
+      return;
+    }
+
+    _background = true;
+    if (state == AppLifecycleState.inactive) {
+      if (_inPip) return;
+      if (_pipRequested) {
+        _pipConfirmTimer ??=
+            Timer(const Duration(seconds: 2), _abortPendingPip);
+        return;
+      }
+      _progress(force: true);
       ++_validation;
       _advance?.cancel();
       if (_ready) _player?.pause();
@@ -215,9 +455,34 @@ class _CinemaPlayerState extends State<CinemaPlayer>
         _locked = false;
         _checking = widget.revalidate != null;
       });
-    } else if (_checking) {
-      _validate(++_validation);
+      return;
     }
+
+    // hidden / paused
+    if (_pipDismissed) return;
+    if (_inPip || _wasInPip || _pipRequested) {
+      _pipConfirmTimer?.cancel();
+      ++_pipTicket;
+      _progress(force: true);
+      _player?.pause();
+      _inPip = false;
+      _pipRequested = false;
+      _wasInPip = false;
+      _pipDismissed = true;
+      ++_generation;
+      _release();
+      if (mounted) setState(() => _visible = true);
+      return;
+    }
+    _progress(force: true);
+    ++_validation;
+    _advance?.cancel();
+    if (_ready) _player?.pause();
+    setState(() {
+      _visible = true;
+      _locked = false;
+      _checking = widget.revalidate != null;
+    });
   }
 
   Future<void> _validate(int ticket) async {
@@ -238,22 +503,28 @@ class _CinemaPlayerState extends State<CinemaPlayer>
     }
   }
 
-  void _release() {
+  Future<void>? _release() {
     _progress();
     _ready = false;
     _hide?.cancel();
     _save?.cancel();
     _advance?.cancel();
     _player?.removeListener(_changed);
-    unawaited(_player?.dispose());
+    final session = _session;
+    _session = null;
     _player = null;
-    unawaited(_source?.close());
-    _source = null;
+    return session?.close();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _pipConfirmTimer?.cancel();
+    // A replacement route can register before the previous one is disposed.
+    if (identical(_pipOwner, this)) {
+      _pipChannel.setMethodCallHandler(null);
+      _pipOwner = null;
+    }
     _release();
     if (_landscape) SystemChrome.setPreferredOrientations([]);
     super.dispose();
@@ -292,7 +563,11 @@ class _CinemaPlayerState extends State<CinemaPlayer>
   }
 
   void _toggle() => _control((p) async {
-        if (p.value.isPlaying) return p.pause();
+        if (p.value.isPlaying) {
+          await p.pause();
+          if (p == _player) _progress();
+          return;
+        }
         if (p.value.isCompleted) await p.seekTo(Duration.zero);
         if (p == _player && !_background && !_checking) await p.play();
       });
@@ -306,7 +581,20 @@ class _CinemaPlayerState extends State<CinemaPlayer>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope<void>(
+        onPopInvokedWithResult: (didPop, _) {
+          // Navigator.push completes before the outgoing route is disposed.
+          if (didPop) {
+            _progress();
+            _save?.cancel();
+            _advance?.cancel();
+            _leaving = true;
+          }
+        },
+        child: _scaffold(context),
+      );
+
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
         backgroundColor: Colors.black,
         body: IconTheme(
@@ -360,6 +648,9 @@ class _CinemaPlayerState extends State<CinemaPlayer>
       ]));
 
   Widget _screen(VideoPlayerValue v, Widget video) {
+    if (_inPip || _pipRequested) {
+      return Stack(fit: StackFit.expand, children: [video]);
+    }
     final position = v.position.inMilliseconds;
     final total = v.duration.inMilliseconds;
     final shown = _visible || !v.isPlaying;
@@ -508,6 +799,112 @@ class _CinemaPlayerState extends State<CinemaPlayer>
   String _speed(double speed) =>
       '${speed.toString().replaceFirst(RegExp(r"\.0$"), "")}×';
 
+  String _qualityLabel(VideoQuality q) => switch (q) {
+        VideoQuality.raw => tr('原画', 'Original'),
+        VideoQuality.high => tr('高画质', 'High'),
+        VideoQuality.medium => tr('标清', 'Medium'),
+        VideoQuality.low => tr('省流', 'Low'),
+      };
+
+  void _selectQuality(VideoQuality quality) {
+    if (quality == _quality) return;
+    _progress(force: true);
+    _quality = quality;
+    _qualityFallbackAttempted = false;
+    unawaited(_open());
+  }
+
+  Future<void> _showCastSheet() async {
+    final loader = widget.listCastDevices;
+    if (loader == null) return;
+    _show();
+    Future<List<VideoRow>> request = loader();
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(tr('投屏设备', 'Cast devices'),
+                          style: Theme.of(ctx).textTheme.titleLarge),
+                    ),
+                    const CloseButton(),
+                  ],
+                ),
+                Text(
+                  tr('远端播放控制需要支持渲染的真实设备验收。',
+                      'Remote playback control requires verification on a physical renderer.'),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                FutureBuilder<List<VideoRow>>(
+                  future: request,
+                  builder: (ctx, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(20),
+                          child: CircularProgressIndicator(),
+                        ),
+                      );
+                    }
+                    if (snapshot.hasError) {
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title:
+                            Text(tr('无法读取投屏设备', 'Unable to list cast devices')),
+                        trailing: TextButton(
+                          onPressed: () =>
+                              setSheetState(() => request = loader()),
+                          child: Text(tr('重试', 'Retry')),
+                        ),
+                      );
+                    }
+                    final devices = snapshot.data ?? const [];
+                    if (devices.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(tr('未发现可用的局域网投屏设备',
+                            'No cast devices found on your NAS network')),
+                      );
+                    }
+                    return Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: devices.length,
+                        itemBuilder: (_, i) {
+                          final d = devices[i];
+                          final name = d['title']?.toString() ??
+                              d['name']?.toString() ??
+                              '—';
+                          final type = d['type']?.toString() ?? '';
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.tv_outlined),
+                            title: Text(name),
+                            subtitle: type.isEmpty ? null : Text(type),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _transport(VideoPlayerValue v, int total, int position) =>
       ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -516,7 +913,8 @@ class _CinemaPlayerState extends State<CinemaPlayer>
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Row(children: [
-                  Text(_time(_preview ?? position)),
+                  Text(_time(_preview ?? position),
+                      style: const TextStyle(color: Colors.white)),
                   Expanded(
                       child: Slider(
                           activeColor: Colors.white,
@@ -527,7 +925,8 @@ class _CinemaPlayerState extends State<CinemaPlayer>
                           onChanged: (n) =>
                               setState(() => _preview = n.round()),
                           onChangeEnd: (n) => _seek(n.round()))),
-                  Text(_time(total))
+                  Text(_time(total),
+                      style: const TextStyle(color: Colors.white))
                 ]),
                 SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -552,7 +951,30 @@ class _CinemaPlayerState extends State<CinemaPlayer>
                               ],
                           child: Padding(
                               padding: const EdgeInsets.all(12),
-                              child: Text(_speed(v.playbackSpeed)))),
+                              child: Text(_speed(v.playbackSpeed),
+                                  style:
+                                      const TextStyle(color: Colors.white)))),
+                      if (_subtitles.isNotEmpty)
+                        PopupMenuButton<int>(
+                            icon: Icon(_selected == null
+                                ? Icons.closed_caption_outlined
+                                : Icons.closed_caption),
+                            tooltip: tr('字幕', 'Subtitles'),
+                            onSelected: (i) => _chooseSubtitle(i == 0
+                                ? null
+                                : _subtitles.keys.elementAt(i - 1)),
+                            itemBuilder: (_) => [
+                                  CheckedPopupMenuItem(
+                                      value: 0,
+                                      checked: _selected == null,
+                                      child: Text(tr('关闭字幕', 'Off'))),
+                                  for (final (i, entry)
+                                      in _subtitles.entries.indexed)
+                                    CheckedPopupMenuItem(
+                                        value: i + 1,
+                                        checked: _selected == entry.key,
+                                        child: Text(entry.value))
+                                ]),
                       if (widget.subtitle != null)
                         IconButton(
                             tooltip: _captionError
@@ -588,6 +1010,35 @@ class _CinemaPlayerState extends State<CinemaPlayer>
                             tooltip: widget.nextTitle ?? tr('下一集', 'Next'),
                             onPressed: _next,
                             icon: const Icon(Icons.skip_next_rounded)),
+                      if (widget.qualities.length > 1 &&
+                          widget.openQuality != null)
+                        PopupMenuButton<VideoQuality>(
+                            tooltip: tr('画质', 'Quality'),
+                            initialValue: _quality,
+                            onSelected: _selectQuality,
+                            itemBuilder: (_) => [
+                                  for (final q in widget.qualities)
+                                    CheckedPopupMenuItem(
+                                        value: q,
+                                        checked: q == _quality,
+                                        child: Text(_qualityLabel(q)))
+                                ],
+                            child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(_qualityLabel(_quality),
+                                    style:
+                                        const TextStyle(color: Colors.white)))),
+                      if (widget.listCastDevices != null)
+                        IconButton(
+                            tooltip: tr('投屏', 'Cast'),
+                            onPressed: _showCastSheet,
+                            icon: const Icon(Icons.cast_outlined)),
+                      if (_pipSupported && !kIsWeb)
+                        IconButton(
+                            tooltip: tr('画中画', 'Picture-in-Picture'),
+                            onPressed: _enterPip,
+                            icon: const Icon(
+                                Icons.picture_in_picture_alt_outlined)),
                       if (!kIsWeb &&
                           [TargetPlatform.android, TargetPlatform.iOS]
                               .contains(defaultTargetPlatform))

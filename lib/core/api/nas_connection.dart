@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'nas_address.dart';
@@ -77,7 +78,7 @@ class NasConnection {
     return 'https://$host:$port';
   }
 
-  Future<String> discover(String server) async {
+  Future<({String path, int maxVersion})> discoverAuth(String server) async {
     final endpoint =
         Uri.parse('$server/webapi/query.cgi').replace(queryParameters: {
       'api': 'SYNO.API.Info',
@@ -96,8 +97,12 @@ class NasConnection {
     if (path != 'entry.cgi' && path != 'auth.cgi') {
       throw const NasNotice('已连接服务器，但此端口没有返回 DSM 认证接口，请检查 DSM 端口或反向代理路径');
     }
-    return path as String;
+    final maxVersion = int.tryParse('${auth['maxVersion']}') ?? 3;
+    return (path: path as String, maxVersion: maxVersion);
   }
+
+  Future<String> discover(String server) async =>
+      (await discoverAuth(server)).path;
 }
 
 String connectionError(DioException error) {
@@ -113,11 +118,28 @@ bool closedBeforeHeaders(DioException error) =>
         .toLowerCase()
         .contains('connection closed before full header');
 
+bool isCertificateError(Object error) {
+  if (error is! DioException) return false;
+  if (error.type == DioExceptionType.badCertificate) return true;
+  final details = '${error.error} ${error.message}'.toLowerCase();
+  return details.contains('certificate_verify_failed') ||
+      details.contains('certificateexception');
+}
+
+bool isTransientNetworkError(Object error) {
+  if (error is TimeoutException) return true;
+  if (error is! DioException) return false;
+  if (isCertificateError(error)) return false;
+  return error.type != DioExceptionType.cancel && error.response == null;
+}
+
 String connectionHint(DioException error) {
   final status = error.response?.statusCode;
   final details = '${error.error} ${error.message}'.toLowerCase();
   String hint;
-  if (closedBeforeHeaders(error)) {
+  if (details.contains('nas certificate changed')) {
+    hint = 'NAS 证书已更换，请在登录页测试连接并重新核对指纹';
+  } else if (closedBeforeHeaders(error)) {
     hint = '连接在 NAS 响应前中断，请检查网络、VPN 和 DSM 端口';
   } else if (error.type == DioExceptionType.badCertificate ||
       details.contains('certificate_verify_failed') ||

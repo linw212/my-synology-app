@@ -1,5 +1,8 @@
+import '../home_layout.dart';
+import '../../management_navigation.dart';
 import '../../cinema/page.dart';
 import '../../music/pages/music_page.dart';
+import '../../packages/pages/packages_page.dart';
 import '../../../shared/widgets/nas_problem.dart';
 import 'package:flutter/cupertino.dart'
     show CupertinoIcons, CupertinoActivityIndicator;
@@ -19,6 +22,8 @@ class DashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final editor = context.watch<HomeLayoutCubit?>();
+    final quick = editor?.state.quick ?? defaultQuick;
     final auth = context.watch<AuthBloc>().state;
     final name = auth is Authenticated ? auth.user.username : context.tr('用户');
     final activity = context.watch<ActivityCubit?>()?.state ?? const [];
@@ -37,6 +42,22 @@ class DashboardPage extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(children: [
+                            IconButton(
+                                tooltip: context.english ? 'Profile' : '我的',
+                                onPressed: () =>
+                                    Scaffold.of(context).openDrawer(),
+                                icon: CircleAvatar(
+                                    radius: 21,
+                                    backgroundColor: const Color(0xff2479e5),
+                                    foregroundColor: Colors.white,
+                                    child: Text(
+                                        name.isEmpty
+                                            ? 'U'
+                                            : name.characters.first
+                                                .toUpperCase(),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700)))),
+                            const SizedBox(width: 10),
                             Expanded(
                                 child: Column(
                                     crossAxisAlignment:
@@ -55,20 +76,6 @@ class DashboardPage extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis),
                                 ])),
-                            IconButton(
-                                tooltip: context.english ? 'Profile' : '我的',
-                                onPressed: () => onNavigate?.call(4),
-                                icon: CircleAvatar(
-                                    radius: 21,
-                                    backgroundColor: const Color(0xff2479e5),
-                                    foregroundColor: Colors.white,
-                                    child: Text(
-                                        name.isEmpty
-                                            ? 'U'
-                                            : name.characters.first
-                                                .toUpperCase(),
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700)))),
                           ]),
                           const SizedBox(height: 20),
                           BlocBuilder<SystemBloc, SystemState>(
@@ -79,7 +86,6 @@ class DashboardPage extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   GlassPanel(
-                                      blur: true,
                                       radius: 30,
                                       onTap: () =>
                                           openPerformance(context, 'storage'),
@@ -143,98 +149,87 @@ class DashboardPage extends StatelessWidget {
                                                   '${(loaded.utilization!.disks.fold<int>(0, (a, d) => a + d.utilization) / loaded.utilization!.disks.length).round()}%')),
                                       ])),
                                   const SizedBox(height: 24),
-                                  Padding(
-                                      padding:
-                                          const EdgeInsets.only(bottom: 12),
-                                      child: Text(context.tr('快捷操作'),
-                                          style: theme.textTheme.titleMedium
-                                              ?.copyWith(fontSize: 19))),
+                                  Row(children: [
+                                    Expanded(
+                                        child: Text(context.tr('快捷操作'),
+                                            style: theme.textTheme.titleMedium
+                                                ?.copyWith(fontSize: 19))),
+                                    if (editor != null)
+                                      TextButton(
+                                          onPressed: () => Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      HomeEditor(editor))),
+                                          child: Text(
+                                              context.english ? 'Edit' : '编辑'))
+                                  ]),
                                   GlassPanel(
                                       radius: 26,
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 8, vertical: 16),
-                                      child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            for (final (
-                                                  index,
-                                                  icon,
-                                                  label,
-                                                  color
-                                                ) in [
-                                              (
-                                                1,
-                                                CupertinoIcons.folder_fill,
-                                                context.tr('文件管理'),
-                                                const Color(0xff1889f5)
-                                              ),
-                                              (
-                                                2,
-                                                CupertinoIcons.photo_fill,
-                                                context.tr('图库'),
-                                                const Color(0xfff4557a)
-                                              ),
-                                              (
-                                                5,
-                                                CupertinoIcons.music_note_2,
-                                                context.tr('音乐'),
-                                                const Color(0xff8554df)
-                                              ),
-                                              (
-                                                6,
-                                                CupertinoIcons.film_fill,
-                                                context.tr('影视'),
-                                                const Color(0xffcd613b)
-                                              ),
-                                              (
-                                                3,
-                                                CupertinoIcons
-                                                    .arrow_down_circle_fill,
-                                                context.tr('下载'),
-                                                const Color(0xff15ae87)
-                                              ),
-                                              (
-                                                4,
-                                                CupertinoIcons.gear_solid,
-                                                context.tr('设置'),
-                                                const Color(0xff607392)
-                                              )
-                                            ])
-                                              Expanded(
-                                                  child: InkWell(
-                                                      onTap: () => index == 6
-                                                          ? openCinema(context)
-                                                          : index == 5
-                                                              ? openMusic(
-                                                                  context)
-                                                              : onNavigate
-                                                                  ?.call(index),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              16),
-                                                      child: Column(children: [
-                                                        GlassGlyph(icon, color,
-                                                            size: MediaQuery.sizeOf(
-                                                                            context)
-                                                                        .width <
-                                                                    365
-                                                                ? 37
-                                                                : 42),
-                                                        const SizedBox(
-                                                            height: 9),
-                                                        FittedBox(
-                                                            fit: BoxFit
-                                                                .scaleDown,
-                                                            child: Text(label,
+                                      child: Wrap(runSpacing: 16, children: [
+                                        for (final id in quick)
+                                          FractionallySizedBox(
+                                              widthFactor: 1 /
+                                                  (quick.length.clamp(1, 4)),
+                                              child: InkWell(
+                                                  onTap: () {
+                                                    switch (id) {
+                                                      case 'packages':
+                                                        openPackages(context);
+                                                      case 'docker':
+                                                        openDocker(context);
+                                                      case 'cinema':
+                                                        openCinema(context);
+                                                      case 'music':
+                                                        openMusic(context);
+                                                      case 'performance':
+                                                        openPerformance(
+                                                            context);
+                                                      case 'files':
+                                                        onNavigate?.call(1);
+                                                      case 'photos':
+                                                        onNavigate?.call(2);
+                                                      case 'downloads':
+                                                        onNavigate?.call(3);
+                                                      case 'settings':
+                                                        onNavigate?.call(4);
+                                                    }
+                                                  },
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  child: Column(children: [
+                                                    GlassGlyph(
+                                                        quickApps[id]!.$1,
+                                                        quickApps[id]!.$2,
+                                                        size: MediaQuery.sizeOf(
+                                                                        context)
+                                                                    .width <
+                                                                365
+                                                            ? 37
+                                                            : 42),
+                                                    const SizedBox(height: 9),
+                                                    FittedBox(
+                                                        fit: BoxFit.scaleDown,
+                                                        child: Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                                    horizontal:
+                                                                        4),
+                                                            child: Text(
+                                                                appLabel(
+                                                                    context,
+                                                                    id),
                                                                 textAlign:
                                                                     TextAlign
                                                                         .center,
                                                                 style: theme
                                                                     .textTheme
-                                                                    .labelMedium))
-                                                      ])))
-                                          ])),
+                                                                    .labelMedium)))
+                                                  ])))
+                                      ])),
                                   ...[
                                     const SizedBox(height: 10),
                                     Row(children: [

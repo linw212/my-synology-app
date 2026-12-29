@@ -13,6 +13,8 @@ import 'package:video_player/video_player.dart';
 class _Station extends AudioStation {
   _Station() : super(Dio(), 'http://127.0.0.1', 'dummy');
   @override
+  Future<void> ensureReady({bool refresh = false}) async {}
+  @override
   String stream(String id) => 'http://127.0.0.1/song?id=$id&_sid=dummy';
 }
 
@@ -61,6 +63,41 @@ class _RejectedPlayer extends _Player {
 }
 
 void main() {
+  test('本机歌单冷启动等待服务发现，停止后不打开迟到的流', () async {
+    final started = Completer<void>();
+    final ready = Completer<void>();
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (req, handler) async {
+        started.complete();
+        await ready.future;
+        handler.resolve(Response(requestOptions: req, data: {
+          'success': true,
+          'data': {
+            'SYNO.AudioStation.Song': {'path': 'entry.cgi', 'maxVersion': 3},
+            'SYNO.AudioStation.Stream': {'path': 'entry.cgi', 'maxVersion': 1},
+          }
+        }));
+      }));
+    addTearDown(dio.close);
+    var created = 0;
+    final cubit = MusicCubit(AudioStation(dio, 'http://127.0.0.1', 'dummy'),
+        createPlayer: (_) {
+      created++;
+      return _Player(null);
+    });
+    addTearDown(cubit.close);
+    const local = [Song('1', 'One')];
+    final first = cubit.play(local, 0);
+    await Future.any([started.future, first]);
+    expect(started.isCompleted, isTrue);
+    cubit.stop();
+    ready.complete();
+    await first;
+    expect(created, 0);
+    await cubit.play(local, 0);
+    expect(cubit.state.playing, isTrue);
+  });
+
   test('平台拒绝播放时不写入最近播放', () async {
     final cubit =
         MusicCubit(_Station(), createPlayer: (_) => _RejectedPlayer());

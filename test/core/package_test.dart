@@ -8,6 +8,23 @@ import 'package:my_synology_app/core/packages/package_cubit.dart';
 import 'package:my_synology_app/core/packages/package_repository.dart';
 
 void main() {
+  test('ctl_stop 禁止控制时旧字段不能重新开放启停', () {
+    for (final status in ['running', 'stopped']) {
+      for (final flag in ['no', false, 0, 'false', 'yes']) {
+        final item = NasPackage.parse({
+          'id': 'sample',
+          'status': status,
+          'startable': true,
+          'additional': {
+            'installed_info': {'ctl_stop': flag}
+          }
+        });
+        expect(item!.action,
+            flag == 'yes' ? (status == 'running' ? 'stop' : 'start') : null);
+      }
+    }
+  });
+
   const service = 'SYNO.Core.Package';
   const control = '$service.Control';
   final calls = <RequestOptions>[];
@@ -116,8 +133,9 @@ void main() {
   test('重启须先确认停止，再启动并验证，连点不重复发送', () async {
     await cubit.load();
     final item = cubit.state.list!.items.first;
-    await Future.wait(
-        [cubit.change(item, restart: true), cubit.change(item, restart: true)]);
+    final pending = cubit.change(item, restart: true);
+    expect(cubit.state.operating, item.id);
+    await Future.wait([pending, cubit.change(item, restart: true)]);
     expect(writes().map((r) => r.data['method']), ['stop', 'start']);
     expect(cubit.state.notice, '套件已重启');
     expect(cubit.history.single.success, isTrue);
@@ -130,6 +148,30 @@ void main() {
     expect(writes().single.data['method'], 'stop');
     expect(cubit.history.single.success, isFalse);
     expect(cubit.state.error, contains('已停止'));
+  });
+
+  test('重启在停止后失去权限仍须通知 Docker 清除旧快照', () async {
+    items.first['id'] = 'ContainerManager';
+    final changed = <String>[];
+    final linked = PackageCubit(
+        SynologyApi(dio).packages('https://nas.invalid', 'test'), () {},
+        interval: Duration.zero, onChanged: changed.add);
+    addTearDown(linked.close);
+    await linked.load();
+    revoke = true;
+    await linked.change(linked.state.list!.find('ContainerManager')!,
+        restart: true);
+    expect(writes().single.data['method'], 'stop');
+    expect(changed, ['ContainerManager']);
+  });
+
+  test('同名同版本的套件来源改变后不能沿用旧确认', () async {
+    items.first['source_id'] = 'first';
+    await cubit.load();
+    items.first['source_id'] = 'second';
+    await cubit.change(cubit.state.list!.items.first);
+    expect(writes(), isEmpty);
+    expect(cubit.state.notice, '套件状态已变化，请重新查看');
   });
 
   test('启停状态未确认不得进入重启第二阶段', () async {
@@ -171,6 +213,13 @@ void main() {
     expect(cubit.state.list!.items.first.updateVersion, '7.2-3');
     expect(cubit.state.list!.items.first.hasUpdate, isTrue);
     expect(cubit.state.list!.items.last.hasUpdate, isFalse);
+    discovery.remove('$service.Server');
+    discovery.remove(control);
+    await cubit.checkUpdates();
+    expect(cubit.state.list!.items.first.hasUpdate, isFalse);
+    expect(cubit.state.list!.control, isFalse);
+    await cubit.load();
+    expect(cubit.state.list!.items.first.hasUpdate, isFalse);
     expect(writes(), isEmpty);
   });
 
@@ -263,6 +312,20 @@ void main() {
         calls.every((r) =>
             r.method == 'GET' && !r.uri.queryParameters.containsKey('_sid')),
         isTrue);
+  });
+
+  test('清单仅部分行有效时保留可见更新但隐藏总数', () async {
+    items.first['has_update'] = true;
+    items.add({'id': 'bad&id=two'});
+    await cubit.load();
+    expect(cubit.state.list!.complete, isFalse);
+    expect(cubit.state.list!.items.first.dsmUpgrade, isTrue);
+    expect(cubit.state.updateCount, 0);
+    await cubit.loadCatalog();
+    expect(cubit.state.updateCount, 0);
+    items.removeLast();
+    await cubit.load();
+    expect(cubit.state.updateCount, 1);
   });
 
   test('空清单、异常标识、重复项、原始地址与错误正文分离', () async {
@@ -367,5 +430,22 @@ void main() {
     await cubit.close();
     await pending;
     expect(writes(), isEmpty);
+  });
+
+  test('提交启停后通知联动失效回调，仅提交前失败不通知', () async {
+    final notified = <String>[];
+    final linked = PackageCubit(
+        SynologyApi(dio).packages('https://nas.invalid:5001', 'sensitive'),
+        () {},
+        interval: Duration.zero,
+        onChanged: notified.add);
+    addTearDown(linked.close);
+    await linked.load();
+    items.first['version'] = '7.2';
+    await linked.change(linked.state.list!.items.first);
+    expect(notified, isEmpty);
+    await linked.load();
+    await linked.change(linked.state.list!.items.first);
+    expect(notified, ['AudioStation']);
   });
 }

@@ -1,3 +1,4 @@
+import '../../api/nas_trust.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -54,23 +55,95 @@ class AuthRepository {
   String? get sessionId => _sessionId;
   String? get server => _server;
 
-  /// 只从本地恢复候选会话，验证完成前不进入主界面。
-  Future<bool> isAuthenticated() async {
+  Future<bool> hasSavedSession() async {
+    final saved = await CryptoService.storage.read(key: _sessionKey);
+    if (saved != null && saved.isNotEmpty) return true;
+    final sid = _prefs.getString('session_id');
+    return sid != null && sid.isNotEmpty;
+  }
+
+  /// 只读提取本地保存会话的展示信息（不读取密码或 SID）。
+  Future<({String username, String target})?> peekSavedSession() async {
     try {
-      if (!await _restoreLocal()) return false;
-      await verifySession();
-      return true;
+      final saved = await CryptoService.storage.read(key: _sessionKey);
+      if (saved != null && saved.isNotEmpty) {
+        final session = jsonDecode(saved);
+        if (session is Map) {
+          final username = (session['username'] as String? ?? '').trim();
+          final display = (session['display'] as String? ?? '').trim();
+          final server = (session['server'] as String? ?? '').trim();
+          final target = display.isNotEmpty ? display : server;
+          if (username.isNotEmpty || target.isNotEmpty) {
+            return (username: username, target: _friendlyHost(target));
+          }
+        }
+      }
+      final username = (_prefs.getString('username') ?? '').trim();
+      final display = (_prefs.getString('server') ?? '').trim();
+      if (username.isNotEmpty || display.isNotEmpty) {
+        return (username: username, target: _friendlyHost(display));
+      }
     } catch (_) {
-      await discardSession();
+      // 只用于加载页展示，解析失败静默回退
+    }
+    return null;
+  }
+
+  static String _friendlyHost(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return '';
+    final quick = NasAddress.quickId(text);
+    if (quick != null) return quick;
+    final uri = Uri.tryParse(text);
+    if (uri != null && uri.host.isNotEmpty) return uri.host;
+    return text.replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
+  }
+
+  /// 恢复本地会话并验证；仅明确会话过期时尝试用记住的凭据静默刷新。
+  Future<LoginResult?> restoreSession() async {
+    try {
+      if (!await _restoreLocal()) return null;
+      await verifySession();
+      return LoginResult(requiresOtp: false, user: _currentUser!);
+    } on SessionExpiredException {
+      final refreshed = await refreshSession();
+      if (refreshed != null) return refreshed;
+      throw const SessionExpiredException();
+    } catch (error) {
+      if (_loginCancel.isCancelled) rethrow;
+      if (isTransientNetworkError(error)) {
+        _clearMemorySession();
+      } else {
+        await discardSession();
+      }
       rethrow;
     }
   }
 
+  /// 只从本地恢复候选会话，验证完成前不进入主界面。
+  Future<bool> isAuthenticated() async {
+    final result = await restoreSession();
+    return result != null && !result.requiresOtp;
+  }
+
+  CancelToken _loginCancel = CancelToken();
+  CancelToken? _probeCancel;
+
+  void cancelRequests() {
+    _loginCancel.cancel();
+    _probeCancel?.cancel();
+  }
+
+  void _checkActive() {
+    if (_loginCancel.isCancelled) throw const NasNotice('已取消登录');
+  }
+
   Future<void> verifySession() async {
-    final cancel = CancelToken();
+    _checkActive();
+    final cancel = _probeCancel = CancelToken();
     await _api
         .checkSession(_server!, _sessionId!, cancel)
-        .timeout(const Duration(seconds: 10), onTimeout: () {
+        .timeout(const Duration(seconds: 12), onTimeout: () {
       cancel.cancel();
       throw TimeoutException('检查登录超时');
     });
@@ -78,6 +151,7 @@ class AuthRepository {
 
   // 已断线时不再向旧地址发送 logout 或尝试密码登录。
   Future<void> discardSession() async {
+    nasTrust.endSession();
     setNasRoute('', null);
     await _clearSession();
   }
@@ -104,6 +178,13 @@ class AuthRepository {
           : await _api
               .prepareConnection(source)
               .timeout(const Duration(seconds: 12));
+      _api.restoreAuthMeta(
+        target,
+        path: session['authPath'] as String?,
+        version: session['authVersion'] is int
+            ? session['authVersion'] as int
+            : null,
+      );
       _restore(session['sid'], target, session['username'], session['display'],
           source: source, route: session['connectHost']);
       return true;
@@ -137,6 +218,8 @@ class AuthRepository {
     if ((_prefs.getInt('idleMinutes') ?? 0) > 0) {
       await _prefs.setInt('lastActivity', _now().millisecondsSinceEpoch);
     }
+    final authPath = _api.authPathFor(server);
+    final authVersion = _api.authVersionFor(server);
     await CryptoService.storage.write(
       key: _sessionKey,
       value: jsonEncode({
@@ -145,7 +228,9 @@ class AuthRepository {
         if (route != null) 'connectHost': route,
         'server': server,
         'username': username,
-        'display': display
+        'display': display,
+        if (authPath != null) 'authPath': authPath,
+        if (authVersion != null) 'authVersion': authVersion,
       }),
     );
     await _clearLegacySession();
@@ -210,7 +295,9 @@ class AuthRepository {
       result = await _authenticate(history, () async {
         target = await _api.prepareConnection(endpoint,
             discover: discover && endpoint.startsWith('https://'));
+        _checkActive();
         return _api.login(
+            cancelToken: _loginCancel,
             server: target,
             username: username,
             password: password,
@@ -221,6 +308,7 @@ class AuthRepository {
       setNasRoute(_server ?? '', _route);
       rethrow;
     }
+    _checkActive();
     if (result['requiresOtp'] == true) {
       _pendingEndpoint = target;
       _pending = history;
@@ -240,9 +328,11 @@ class AuthRepository {
 
   Future<User> _complete(String sid, String target, LoginHistory history,
       String display, bool remember) async {
+    _checkActive();
     if (sid.isEmpty) throw const NasNotice('未收到有效会话');
     if (remember) {
       await _historyRepository.addHistory(history);
+      _checkActive();
       await _saveSession(sid, target, history.username, display,
           source: history.server, route: history.connectHost);
     } else {
@@ -250,6 +340,7 @@ class AuthRepository {
       await _clearSession();
       await _historyRepository.removeHistory(history);
     }
+    _checkActive();
     _restore(sid, target, history.username, display,
         source: history.server, route: history.connectHost);
     cancelOtp();
@@ -276,6 +367,7 @@ class AuthRepository {
     final result = await _authenticate(
         pending,
         () => _api.verifyOtp(
+              cancelToken: _loginCancel,
               server: _pendingEndpoint!,
               username: pending.username,
               password: pending.password,
@@ -314,22 +406,52 @@ class AuthRepository {
         trustedDevice: history.isTrustedDevice ? history : null,
       );
 
-  /// 先废弃过期的 SID，避免重启后反复恢复。需要 OTP 时保留挑战供界面继续。
+  /// 优先用记住的凭据与信任设备刷新；仅凭据/证书失效或无记住密码时清理旧会话。
   Future<LoginResult?> refreshSession() async {
     final endpoint = _source ?? _server;
     final user = _currentUser;
-    await _clearSession();
-    if (user == null || endpoint == null) return null;
+    if (user == null || endpoint == null) {
+      await discardSession();
+      return null;
+    }
     final histories = await _historyRepository.getHistory();
+    LoginHistory? matched;
     for (final item in histories) {
       if (item.password.isNotEmpty &&
           item.server == endpoint &&
           item.username == user.username) {
-        return loginFromHistory(item,
-            displayServer: user.server, discover: item.connectHost != null);
+        matched = item;
+        break;
       }
     }
-    return null;
+    if (matched == null) {
+      await discardSession();
+      return null;
+    }
+    try {
+      final result = await loginFromHistory(matched,
+          displayServer: user.server, discover: matched.connectHost != null);
+      if (result.requiresOtp) {
+        await _clearSession();
+      }
+      return result;
+    } catch (error) {
+      if (_loginCancel.isCancelled) rethrow;
+      if (isTransientNetworkError(error)) {
+        rethrow;
+      }
+      await discardSession();
+      rethrow;
+    }
+  }
+
+  void _clearMemorySession() {
+    setNasRoute('', null);
+    _currentUser = null;
+    _sessionId = null;
+    _server = null;
+    _source = null;
+    _route = null;
   }
 
   Future<void> _clearLegacySession() async {
@@ -353,14 +475,26 @@ class AuthRepository {
     final sid = _sessionId;
     final endpoint = _server;
     cancelOtp();
-    await _clearSession();
+    try {
+      await _clearSession();
+    } catch (_) {
+      nasTrust.endSession();
+      _clearMemorySession();
+      rethrow;
+    } finally {
+      _loginCancel = CancelToken();
+      _probeCancel = null;
+    }
     if (sid != null && endpoint != null) {
       try {
-        await _api.logout(server: endpoint, sid: sid);
+        await _api
+            .logout(server: endpoint, sid: sid)
+            .timeout(const Duration(seconds: 3));
       } catch (_) {
         // 即使 NAS 离线，本地会话也已清除。
       }
     }
+    nasTrust.endSession();
     setNasRoute('', null);
   }
 }

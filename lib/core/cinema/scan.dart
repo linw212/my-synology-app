@@ -14,9 +14,11 @@ part 'scan_metadata.dart';
 
 class CinemaItem {
   final String path, title, library, source;
-  final String? poster, subtitle, description;
-  final int? season, episode, year;
+  final String? poster, subtitle, description, rating;
+  final int? season, episode, year, size;
   final int modified;
+  final List<String> genres;
+  final List<({String name, String role})> credits;
   const CinemaItem(
       {required this.path,
       required this.title,
@@ -24,11 +26,15 @@ class CinemaItem {
       required this.source,
       this.poster,
       this.subtitle,
+      this.description,
+      this.rating,
       this.season,
       this.episode,
       this.year,
-      this.description,
-      this.modified = 0});
+      this.size,
+      this.modified = 0,
+      this.genres = const [],
+      this.credits = const []});
 }
 
 bool _valid(String path) =>
@@ -42,6 +48,8 @@ bool _valid(String path) =>
         .every((p) => p.isNotEmpty && p != '.' && p != '..');
 
 class CinemaScanner {
+  // Bump when parsed NFO fields change, even for files with unchanged mtimes.
+  static const _nfoSchema = 2;
   final SynologyApi api;
   final String server, sid, user;
   CinemaScanner(this.api, this.server, this.sid, this.user);
@@ -75,8 +83,9 @@ class CinemaScanner {
     return data;
   }
 
-  Future<List<FileItem>> _list(String directory, bool Function() cancelled,
-      void Function()? skipped) async {
+  Future<List<FileItem>> _list(
+      String directory, bool Function() cancelled, void Function()? skipped,
+      {int? maxEntries}) async {
     final files = <String, FileItem>{};
     final seen = <String>{};
     int offset = 0;
@@ -92,6 +101,10 @@ class CinemaScanner {
           sortDirection: 'asc');
       final entries = page['files'] as List;
       final total = int.tryParse('${page['total']}');
+      if (maxEntries != null &&
+          (total ?? (offset + entries.length)) > maxEntries) {
+        return [];
+      }
       final previous = seen.length;
       for (final raw in entries) {
         final file = FileItem.fromMap(raw);
@@ -117,6 +130,34 @@ class CinemaScanner {
     return files.values.toList();
   }
 
+  Future<String?> sidecarPoster(String raw, bool Function() cancelled) async {
+    if (!_valid(raw) || cancelled()) return null;
+    final path = raw.replaceFirst(RegExp(r'^/volume[0-9]+/'), '/');
+    final slash = path.lastIndexOf('/');
+    if (slash <= 0 ||
+        path.split('/').any((part) =>
+            part.startsWith('.') ||
+            {'@eaDir', '#recycle', '#snapshot'}.contains(part))) {
+      return null;
+    }
+    final dir = path.substring(0, slash);
+    final files = await _list(dir, cancelled, null, maxEntries: 600);
+    if (cancelled() || !files.any((f) => f.path == path && _isVideo(f))) {
+      return null;
+    }
+    final stem = path.substring(slash + 1, path.lastIndexOf('.')).toLowerCase();
+    final images = _Sidecars();
+    for (final file in files) {
+      if (!file.isDir &&
+          (file.size ?? 0) <= 8388608 &&
+          {'jpg', 'jpeg', 'webp', 'png'}.contains(file.extension)) {
+        images.add(file);
+      }
+    }
+    return images.poster(stem,
+        generic: _canSharePoster(files.where(_isVideo).toList()));
+  }
+
   Stream<CinemaItem> scan(String path,
       {required String library,
       required String source,
@@ -131,99 +172,123 @@ class CinemaScanner {
       void Function()? onFailure,
       String? configRoot}) async* {
     if (!_valid(path)) throw const FormatException();
-    final cache = _cache(library, source);
-    final generation = DateTime.now().microsecondsSinceEpoch;
-    final pending = Queue<String>()..add(path);
-    bool complete = true;
-    final excluded = configRoot ?? '/MySynology/Cinema';
-    while (pending.isNotEmpty && !cancelled()) {
-      final dir = pending.removeFirst();
-      if (dir == excluded || dir.startsWith('$excluded/')) continue;
-      late List<FileItem> files;
-      try {
-        files = await _list(dir, cancelled, onSkipped);
-      } catch (error) {
-        final denied = SynologyErrorHelper.isPermissionDenied(error) ||
-            SynologyErrorHelper.parseErrorCode(error) == 407;
-        if (denied) await cache.clear();
-        if (dir == path || SynologyErrorHelper.isSessionExpired(error)) rethrow;
-        complete = false;
-        onFailure?.call();
-        continue;
-      }
-      if (cancelled()) return;
-      onDirectory();
-      final videos = <FileItem>[];
-      final sidecars = _Sidecars();
-      for (final file in files) {
-        if (ignoreSamples && _sample.hasMatch(file.name)) {
-          onSkipped?.call();
+    final cache = _cache(library, source)..begin();
+    try {
+      final generation = DateTime.now().microsecondsSinceEpoch;
+      final done = await cache.completed();
+      final pending = Queue<String>()..add(path);
+      final recheck = Queue<String>();
+      bool complete = true;
+      final excluded = configRoot ?? '/MySynology/Cinema';
+      while ((pending.isNotEmpty || recheck.isNotEmpty) && !cancelled()) {
+        final dir = (pending.isEmpty ? recheck : pending).removeFirst();
+        if (dir == excluded || dir.startsWith('$excluded/')) continue;
+        late List<FileItem> files;
+        try {
+          files = await _list(dir, cancelled, onSkipped);
+        } catch (error) {
+          final denied = SynologyErrorHelper.isPermissionDenied(error) ||
+              SynologyErrorHelper.parseErrorCode(error) == 407;
+          if (denied) await cache.clear();
+          if (dir == path || SynologyErrorHelper.isSessionExpired(error)) {
+            rethrow;
+          }
+          complete = false;
+          onFailure?.call();
           continue;
         }
-        if (file.isDir) {
-          if (recursive && dir.split('/').length < 128) pending.add(file.path);
-        } else if (file.isVideo ||
-            {'m2ts', 'mpeg', 'mpg', 'rmvb'}.contains(file.extension)) {
-          videos.add(file);
-        } else {
-          sidecars.add(file);
-        }
-      }
-      if (videos.isEmpty) continue;
-      final old = await cache.load(dir);
-      final rows = <Map<String, Object?>>[];
-      for (final video in videos) {
         if (cancelled()) return;
-        final base = video.name.substring(0, video.name.lastIndexOf('.'));
-        final stem = base.toLowerCase();
-        final nfo =
-            localMetadata ? sidecars.nfo(stem, videos.length == 1) : null;
-        final signature = jsonEncode(
-            [video.size, video.mtime, nfo?.path, nfo?.size, nfo?.mtime]);
-        final cached = old[video.path];
-        Map<String, dynamic> metadata = {};
-        bool valid = true;
-        if (nfo != null) {
-          try {
-            if (nfo.aclRead == true &&
-                nfo.mtime != null &&
-                nfo.size != null &&
-                cached?['signature'] == signature) {
-              metadata = jsonDecode(cached!['metadata'] as String);
-            } else {
-              metadata = _parseNfo(await read(nfo.path, 256 * 1024));
+        onDirectory();
+        final videos = <FileItem>[];
+        final sidecars = _Sidecars();
+        for (final file in files) {
+          if (ignoreSamples && _sample.hasMatch(file.name)) {
+            onSkipped?.call();
+            continue;
+          }
+          if (file.isDir) {
+            if (recursive && dir.split('/').length < 128) {
+              (done.contains(file.path) ? recheck : pending).add(file.path);
             }
-          } catch (_) {
-            valid = false;
-            onFailure?.call();
+          } else if (_isVideo(file)) {
+            videos.add(file);
+          } else {
+            sidecars.add(file);
           }
         }
-        if (cancelled()) return;
-        final item = _identify(
-            video,
-            base,
-            type,
-            library,
-            source,
-            metadata,
-            localMetadata ? sidecars.poster(stem) : null,
-            matchSubtitles ? sidecars.subtitles[stem] : null);
-        rows.add({
-          'scope': cache.scope,
-          'directory': dir,
-          'path': video.path,
-          'signature': valid ? signature : null,
-          'metadata': jsonEncode(metadata),
-          'generation': generation
-        });
-        yield item;
-        if (rows.length >= 100) {
-          await cache.save(rows);
-          rows.clear();
+        if (videos.isEmpty) {
+          if (!done.contains(dir)) await cache.markDone(dir);
+          continue;
         }
+        final generic = _canSharePoster(videos);
+        final old = await cache.load(dir);
+        final rows = <Map<String, Object?>>[];
+        try {
+          for (final video in videos) {
+            if (cancelled()) return;
+            final base = video.name.substring(0, video.name.lastIndexOf('.'));
+            final stem = base.toLowerCase();
+            final nfo =
+                localMetadata ? sidecars.nfo(stem, videos.length == 1) : null;
+            final signature = jsonEncode([
+              _nfoSchema,
+              video.size,
+              video.mtime,
+              nfo?.path,
+              nfo?.size,
+              nfo?.mtime
+            ]);
+            final cached = old[video.path];
+            Map<String, dynamic> metadata = {};
+            bool valid = true;
+            if (nfo != null) {
+              try {
+                if (nfo.aclRead == true &&
+                    nfo.mtime != null &&
+                    nfo.size != null &&
+                    cached?['signature'] == signature) {
+                  metadata = jsonDecode(cached!['metadata'] as String);
+                } else {
+                  metadata = _parseNfo(await read(nfo.path, 256 * 1024));
+                }
+              } catch (_) {
+                valid = false;
+                onFailure?.call();
+              }
+            }
+            if (cancelled()) return;
+            final item = _identify(
+                video,
+                base,
+                type,
+                library,
+                source,
+                metadata,
+                localMetadata ? sidecars.poster(stem, generic: generic) : null,
+                matchSubtitles ? sidecars.subtitles[stem] : null);
+            rows.add({
+              'scope': cache.scope,
+              'directory': dir,
+              'path': video.path,
+              'signature': valid ? signature : null,
+              'metadata': jsonEncode(metadata),
+              'generation': generation
+            });
+            yield item;
+            if (rows.length >= 100) {
+              await cache.save(rows);
+              rows.clear();
+            }
+          }
+        } finally {
+          // Flush the partial batch even when the stream subscription is cancelled.
+          await cache.save(rows);
+        }
+        if (!cancelled() && !done.contains(dir)) await cache.markDone(dir);
       }
-      await cache.save(rows);
+      if (complete && !cancelled()) await cache.clear(keep: generation);
+    } finally {
+      cache.end();
     }
-    if (complete && !cancelled()) await cache.clear(keep: generation);
   }
 }

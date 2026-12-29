@@ -149,8 +149,7 @@ Widget _toggle(BuildContext context, MusicCubit music, {bool large = false}) {
 }
 
 class MiniPlayer extends StatelessWidget {
-  final bool inLibrary;
-  const MiniPlayer({super.key, this.inLibrary = false});
+  const MiniPlayer({super.key});
   @override
   Widget build(BuildContext context) {
     final music = context.watch<MusicCubit>();
@@ -159,8 +158,7 @@ class MiniPlayer extends StatelessWidget {
     if (song == null) return const SizedBox.shrink();
     return SafeArea(
         top: false,
-        bottom: inLibrary,
-        minimum: EdgeInsets.fromLTRB(14, 6, 14, inLibrary ? 10 : 2),
+        minimum: const EdgeInsets.fromLTRB(14, 6, 14, 10),
         child: GlassPanel(
             radius: 30,
             blur: true,
@@ -191,7 +189,11 @@ class MiniPlayer extends StatelessWidget {
                 IconButton(
                     tooltip: context.tr('下一首'),
                     onPressed: () => music.skip(1),
-                    icon: const Icon(CupertinoIcons.forward_end_fill))
+                    icon: const Icon(CupertinoIcons.forward_end_fill)),
+                IconButton(
+                    tooltip: context.tr('停止播放'),
+                    onPressed: music.stop,
+                    icon: const Icon(CupertinoIcons.xmark, size: 18))
               ]),
               Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -335,7 +337,19 @@ class _PlayerPageState extends State<PlayerPage> {
     final music = context.watch<MusicCubit>();
     final state = music.state;
     final song = state.song;
-    if (song == null) return Scaffold(appBar: AppBar());
+    if (song == null) {
+      // A sheet can cover this route when playback stops. Recheck on reveal.
+      if (ModalRoute.isCurrentOf(context) == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              music.state.song == null &&
+              ModalRoute.isCurrentOf(context) == true) {
+            Navigator.maybePop(context);
+          }
+        });
+      }
+      return const SizedBox.shrink();
+    }
     final ink = _ink(context);
     final moving = state.playing &&
         !MediaQuery.disableAnimationsOf(context) &&
@@ -343,12 +357,9 @@ class _PlayerPageState extends State<PlayerPage> {
         (ModalRoute.isCurrentOf(context) ?? true);
     return BlocListener<MusicCubit, PlayerState>(
         listenWhen: (a, b) => a.song != b.song,
-        listener: (_, value) {
+        listener: (_, __) {
           seeking = null;
           expanded = false;
-          if (value.song == null && ModalRoute.isCurrentOf(context) == true) {
-            Navigator.maybePop(context);
-          }
         },
         child: Scaffold(
             backgroundColor: isNight(context)
@@ -385,7 +396,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                       icon: const Icon(CupertinoIcons.ellipsis),
                                       onSelected: (value) {
                                         if (value == 'timer') {
-                                          _timer(music);
+                                          musicTimer(context, music);
                                         } else {
                                           music.stop();
                                         }
@@ -560,7 +571,7 @@ class _PlayerPageState extends State<PlayerPage> {
             icon: Icon(lyrics ? Icons.album_outlined : Icons.lyrics_outlined)),
         IconButton(
             tooltip: context.tr('定时停止'),
-            onPressed: () => _timer(music),
+            onPressed: () => musicTimer(context, music),
             icon: Icon(deadline == null ? Icons.timer_outlined : Icons.timer)),
         IconButton(
             tooltip: context.tr('播放队列'),
@@ -568,41 +579,6 @@ class _PlayerPageState extends State<PlayerPage> {
             icon: const Icon(CupertinoIcons.music_note_list)),
       ])
     ]);
-  }
-
-  void _timer(MusicCubit music) {
-    showModalBottomSheet<void>(
-        context: context,
-        builder: (sheet) => SafeArea(
-                child: SingleChildScrollView(
-                    child: Column(children: [
-              ListTile(
-                title: Text(context.tr('定时停止')),
-                subtitle: music.backgroundActive
-                    ? null
-                    : Text(context.tr('定时仅在前台有效')),
-                trailing: music.deadline == null
-                    ? null
-                    : Text(TimeOfDay.fromDateTime(music.deadline!)
-                        .format(context)),
-              ),
-              for (final minutes in [
-                15,
-                30,
-                45,
-                60,
-                if (music.deadline != null) 0
-              ])
-                ListTile(
-                    title: Text(minutes == 0
-                        ? context.tr('取消定时')
-                        : '$minutes ${context.tr('分钟')}'),
-                    onTap: () {
-                      music.sleep(
-                          minutes == 0 ? null : Duration(minutes: minutes));
-                      Navigator.pop(sheet);
-                    })
-            ]))));
   }
 
   void _queue(MusicCubit music) {
@@ -674,4 +650,38 @@ class _PlayerPageState extends State<PlayerPage> {
                       ]);
                     }))));
   }
+}
+
+void musicTimer(BuildContext context, MusicCubit music) {
+  showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+              child: SingleChildScrollView(
+                  child: Column(children: [
+            ListTile(
+              title: Text(context.tr('定时停止')),
+              subtitle:
+                  music.backgroundActive ? null : Text(context.tr('定时仅在前台有效')),
+              trailing: music.deadline == null
+                  ? null
+                  : Text(
+                      TimeOfDay.fromDateTime(music.deadline!).format(context)),
+            ),
+            for (final minutes in [
+              15,
+              30,
+              45,
+              60,
+              if (music.deadline != null) 0
+            ])
+              ListTile(
+                  title: Text(minutes == 0
+                      ? context.tr('取消定时')
+                      : '$minutes ${context.tr('分钟')}'),
+                  onTap: () {
+                    music.sleep(
+                        minutes == 0 ? null : Duration(minutes: minutes));
+                    Navigator.pop(sheet);
+                  })
+          ]))));
 }
