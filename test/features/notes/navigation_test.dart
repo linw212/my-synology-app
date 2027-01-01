@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/notes/fixture.dart';
 import 'notes_page_test.dart' show Files, Session;
 
-Future<void> openDrawer(WidgetTester tester, bool dark) async {
+Future<void> openNotes(WidgetTester tester, bool dark) async {
   SharedPreferences.setMockInitialValues({});
   final session = Session();
   addTearDown(session.close);
@@ -41,15 +41,61 @@ Future<void> openDrawer(WidgetTester tester, bool dark) async {
                   child: const Text('NAS'))))));
   await tester.tap(find.text('NAS'));
   await tester.pumpAndSettle();
-  await tester.tap(find.byTooltip('菜单'));
-  await tester.pumpAndSettle();
+}
+
+void checkBlur(WidgetTester tester) {
+  final filters = find.descendant(
+      of: find.byType(GlassLens), matching: find.byType(BackdropFilter));
+  expect(filters, findsWidgets);
+  for (final element in filters.evaluate()) {
+    final clip = element.findAncestorWidgetOfExactType<ClipRRect>();
+    expect(clip, isNotNull, reason: 'Blur must be clipped to its control');
+    expect(clip!.clipBehavior, isNot(Clip.none));
+    expect(tester.getRect(find.byWidget(clip)),
+        tester.getRect(find.byWidget(element.widget)));
+  }
 }
 
 void main() {
   for (final dark in [false, true]) {
+    testWidgets('loaded list keeps blur local, dark=$dark', (tester) async {
+      await openNotes(tester, dark);
+      expect(find.byTooltip('更多新建'), findsOneWidget);
+      checkBlur(tester);
+      await tester.longPress(find.text('Alpha'));
+      await tester.pumpAndSettle();
+      checkBlur(tester);
+    });
+    testWidgets('reader and editor retain list background, dark=$dark',
+        (tester) async {
+      await openNotes(tester, dark);
+      final background =
+          tester.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor!;
+      expect(background.a, 1);
+      await tester.tap(find.text('Alpha'));
+      await tester.pumpAndSettle();
+      for (final label in ['随手记', '#Work']) {
+        final chip =
+            find.ancestor(of: find.text(label), matching: find.byType(RawChip));
+        expect(tester.widget<RawChip>(chip).isEnabled, isTrue,
+            reason: 'Read-only metadata must not use disabled opacity');
+      }
+      for (final editing in [false, true]) {
+        if (editing) {
+          await tester.tap(find.byTooltip('编辑'));
+          await tester.pumpAndSettle();
+        }
+        expect(
+            tester.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor,
+            background);
+        checkBlur(tester);
+      }
+    });
     testWidgets('drawer layout and exit in ${dark ? 'dark' : 'light'} mode',
         (tester) async {
-      await openDrawer(tester, dark);
+      await openNotes(tester, dark);
+      await tester.tap(find.byTooltip('菜单'));
+      await tester.pumpAndSettle();
       Finder inside(Finder child) =>
           find.descendant(of: find.byType(Drawer), matching: child);
       expect(inside(find.byType(Divider)), findsNothing);

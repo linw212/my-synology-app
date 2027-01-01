@@ -121,11 +121,13 @@ extension _Words on BuildContext {
       });
 }
 
-Widget _lens(BuildContext context, Widget child) => GlassLens(
-    radius: 30,
-    child: DecoratedBox(
-        decoration: glassSurface(context, raised: true, radius: 30),
-        child: Material(type: MaterialType.transparency, child: child)));
+Widget _lens(BuildContext context, Widget child) => ClipRRect(
+    borderRadius: BorderRadius.circular(30),
+    child: GlassLens(
+        radius: 30,
+        child: DecoratedBox(
+            decoration: glassSurface(context, raised: true, radius: 30),
+            child: Material(type: MaterialType.transparency, child: child))));
 Widget _button(String label, IconData icon, VoidCallback? tap) =>
     IconButton(tooltip: label, icon: Icon(icon, size: 21), onPressed: tap);
 Widget _strip(List<Widget> children) => SingleChildScrollView(

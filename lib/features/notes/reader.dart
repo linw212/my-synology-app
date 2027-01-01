@@ -427,6 +427,10 @@ class _ReaderState extends State<_Reader> {
 
   Widget chips(NotesState s) {
     final b = s.books.where((b) => b.id == book).firstOrNull;
+    final bookLabel = b == null
+        ? null
+        : Text(
+            [if (b.stack.isNotEmpty) b.stack, context.bookName(b)].join(' / '));
     final t = context.t;
     return Wrap(spacing: 6, children: [
       if (!snapshot && (editing || note?.editable == true))
@@ -438,18 +442,18 @@ class _ReaderState extends State<_Reader> {
             setState(() => tags = {...tags, tag}.toList());
           }
         }),
-      if (b != null)
-        ActionChip(
-            label: Text([if (b.stack.isNotEmpty) b.stack, context.bookName(b)]
-                .join(' / ')),
-            onPressed: editing
-                ? () async {
-                    final id = await context.pickBook();
-                    if (mounted && id != null) setState(() => book = id);
-                  }
-                : null),
+      if (bookLabel != null)
+        if (editing)
+          ActionChip(
+              label: bookLabel,
+              onPressed: () async {
+                final id = await context.pickBook();
+                if (mounted && id != null) setState(() => book = id);
+              })
+        else
+          Chip(label: bookLabel),
       for (final tag in tags)
-        InputChip(
+        Chip(
             label: Text('#$tag'),
             onDeleted: editing
                 ? () =>
@@ -553,6 +557,7 @@ class _ReaderState extends State<_Reader> {
           if (!did && editing) cancel();
         },
         child: Scaffold(
+            backgroundColor: GlassLayout.background(isNight(context)),
             resizeToAvoidBottomInset: true,
             body: SafeArea(
                 child: AbsorbPointer(
