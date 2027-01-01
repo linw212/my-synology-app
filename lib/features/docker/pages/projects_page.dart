@@ -16,19 +16,6 @@ String _projectStatusLabel(BuildContext c, DockerProject p) =>
       _ => p.status.isEmpty ? c.textFor('未知状态', 'Unknown') : p.status,
     };
 
-List<DockerContainer> _visibleMembers(
-    DockerState state, DockerProject project) {
-  if (!_readable(state.containersStatus)) return const [];
-  final byId = {
-    for (final c in state.containers)
-      if (!c.conflict) c.id: c
-  };
-  return [
-    for (final id in project.containerIds)
-      if (byId[id] case final DockerContainer c) c,
-  ];
-}
-
 class _ProjectRow extends StatelessWidget {
   const _ProjectRow(this.item, {required this.state});
   final DockerProject item;
@@ -38,7 +25,7 @@ class _ProjectRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = item.containerIds.length;
     final ready = state.containersStatus == DockerStatus.ready;
-    final visible = _visibleMembers(state, item);
+    final visible = state.visibleMembers(item);
     final running = visible.where((c) => c.group == DockerGroup.running).length;
     final abnormal =
         visible.where((c) => c.group == DockerGroup.abnormal).length;
@@ -78,7 +65,7 @@ void _projectDetail(BuildContext context, String id) {
       return _Notice(ctx.textFor('此项目已不可见', 'Project no longer visible'));
     }
     final readable = _readable(s.containersStatus);
-    final visible = _visibleMembers(s, p);
+    final visible = s.visibleMembers(p);
     final missing = p.containerIds.length - visible.length;
     final theme = Theme.of(ctx);
     final group = _projectGroup(p);
@@ -103,6 +90,7 @@ void _projectDetail(BuildContext context, String id) {
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
+        _ProjectActions(p),
         if (s.projectsStatus == DockerStatus.stale ||
             s.containersStatus == DockerStatus.stale)
           _Notice(_problem(ctx, DockerStatus.stale)),
@@ -150,4 +138,141 @@ void _projectDetail(BuildContext context, String id) {
       ],
     );
   });
+}
+
+class _ProjectActions extends StatelessWidget {
+  const _ProjectActions(this.project);
+  final DockerProject project;
+
+  String _label(BuildContext context, DockerProjectAction action) =>
+      switch (action) {
+        DockerProjectAction.start => context.textFor('启动项目', 'Start project'),
+        DockerProjectAction.stop => context.textFor('停止项目', 'Stop project'),
+      };
+
+  Future<void> _confirm(
+      BuildContext context, DockerProjectAction action) async {
+    final cubit = context.read<DockerCubit>();
+    final label = _label(context, action);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => GlassAlert(
+        title: Text('$label · ${project.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'ID · ${project.id} · ${context.textFor('${project.containerIds.length} 个成员容器', '${project.containerIds.length} member containers')}',
+              style: Theme.of(ctx).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              action == DockerProjectAction.start
+                  ? context.textFor(
+                      '将启动该 Compose 项目内的服务并占用 NAS 资源。',
+                      'This will start the services in this Compose project.',
+                    )
+                  : context.textFor(
+                      '停止后，该 Compose 项目下所有容器服务将中断，正在处理的任务可能丢失。',
+                      'Stopping this Compose project will interrupt all member services.',
+                    ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(context.tr('取消')),
+          ),
+          FilledButton(
+            style: action == DockerProjectAction.stop
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(label),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final result = await cubit.controlProject(project, action);
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => GlassAlert(
+        title: Text(project.name),
+        content: Text(_controlResultText(context, label, result)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(context.tr('关闭')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<DockerCubit>();
+    final state = cubit.state;
+    final actions = cubit.projectActions(project);
+    final ready = state.projectsStatus == DockerStatus.ready;
+    final reason = cubit.controlling
+        ? context.textFor('正在核对项目状态…', 'Checking project status…')
+        : cubit.projectPending(project.id)
+            ? context.textFor(
+                '操作结果待确认，请刷新或在 DSM 核对', 'Result pending. Refresh or check DSM.')
+            : cubit.projectControlDenied
+                ? context.textFor(
+                    '当前账号没有项目控制权限', 'Project control permission denied')
+                : cubit.enabledProjectActions.isEmpty
+                    ? context.textFor('当前版本项目只读，请在 DSM 中管理',
+                        'Read-only projects build. Manage in DSM.')
+                    : !ready
+                        ? context.textFor(
+                            '请先刷新项目状态', 'Refresh project status first')
+                        : actions.isEmpty
+                            ? context.textFor('当前状态不支持操作，请在 DSM 核对',
+                                'Action unavailable for this status. Check DSM.')
+                            : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final action in actions)
+                TextButton(
+                  style: action == DockerProjectAction.stop
+                      ? TextButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        )
+                      : null,
+                  onPressed: () => _confirm(context, action),
+                  child: Text(_label(context, action)),
+                ),
+              if (cubit.projectPending(project.id) && !cubit.controlling)
+                TextButton(
+                  onPressed: cubit.refresh,
+                  child: Text(context.tr('刷新')),
+                ),
+            ],
+          ),
+          if (reason != null) ...[
+            const SizedBox(height: 4),
+            Text(reason, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ],
+      ),
+    );
+  }
 }

@@ -3,7 +3,8 @@
 | 我想了解 | 建议阅读 |
 | --- | --- |
 | 套件中心与 Docker 改版（提案） | [界面设计与效果图](superpowers/specs/2026-12-30-package-center-docker-design.md) · [分阶段开发计划](superpowers/plans/2026-12-30-package-center-docker.md) |
-| DSM 套件和容器接口依据 | [套件中心](API文档/Package_Center_套件中心.md) · [Container Manager](API文档/Container_Manager_Docker.md) |
+| DSM 套件和容器接口依据 | [套件中心](API文档/Package_Center_套件中心.md) · [Container Manager](API文档/Container_Manager_Docker.md) · [日志与镜像](API文档/Docker_日志与镜像.md) |
+| Note Station 便签 | [接口调研](API文档/Note_Station_接口调研.md) · [页面设计 v4](superpowers/specs/2027-01-01-note-station-design.md) · [实施与验收](superpowers/plans/2027-01-01-note-station.md) |
 | 内网证书与自动切换 | [+20 工作记录](superpowers/plans/2026-12-30-nas-trust.md) |
 | 登录与影视稳定性 | [1.5.0-dev+18 稳定性工作计划](superpowers/plans/2026-12-29-stability-18.md) |
 | 影音、界面改版和历次测试包验收 | [影音接入与全应用改版任务计划](superpowers/plans/2026-12-29-app-roadmap.md) |
@@ -18,6 +19,8 @@
 | 查找模块方案和技术背景 | [设计文档索引](设计文档/设计文档索引.md) |
 
 ## 套件中心与 Docker
+
+2026-12-31 · [P3 收口与 P4 受控能力记录](superpowers/plans/2026-12-31-p3-p4-next-stage.md) · [套件图标、日志、镜像与容器控制验收](superpowers/plans/2026-12-31-docker-icons.md)。所有新增写操作默认关闭。
 
 2026-12-30 设计提案 · [套件中心设计图](superpowers/specs/2026-12-30-package-center.svg) · [Docker 设计图](superpowers/specs/2026-12-30-docker.svg)。P1 套件中心改版与 P2 Docker 只读开发版已完成模拟验证，真实 DSM 与实机验收仍待进行；进度见[开发计划](superpowers/plans/2026-12-30-package-center-docker.md)。
 

@@ -140,6 +140,10 @@ const server = http.createServer((req, res) => {
     logToFile(`STATUS ${proxyRes.statusCode} ${requestLabel}`);
 
     const resHeaders = { ...proxyRes.headers };
+    // Redirects would bypass the configured origin and could replay a POST.
+    if (proxyRes.statusCode >= 300 && proxyRes.statusCode < 400) {
+      delete resHeaders.location;
+    }
     setCorsHeaders(req, resHeaders);
 
     res.writeHead(proxyRes.statusCode, resHeaders);

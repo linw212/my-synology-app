@@ -286,6 +286,7 @@ void _containerDetail(BuildContext context, String id) {
     };
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(c.name, style: Theme.of(ctx).textTheme.titleLarge),
+      _ContainerActions(c),
       if (s.containersStatus == DockerStatus.stale ||
           (projects.isNotEmpty && s.projectsStatus == DockerStatus.stale))
         _Notice(_problem(ctx, DockerStatus.stale)),

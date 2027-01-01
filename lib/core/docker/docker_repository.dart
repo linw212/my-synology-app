@@ -6,6 +6,9 @@ import '../packages/package_repository.dart';
 import '../utils/session_error_helper.dart';
 import 'docker_models.dart';
 
+part 'docker_reads.dart';
+part 'docker_extras.dart';
+
 typedef DockerDiscovery = ({
   DockerService service,
   String? packageId,
@@ -14,6 +17,12 @@ typedef DockerDiscovery = ({
 typedef DockerList = ({List<DockerContainer> items, bool complete});
 
 String _text(Object? value) => value is String ? value.trim() : '';
+String _cleanNetworkText(Object? value) {
+  final trimmed = _text(value);
+  if (trimmed.length > 128 || _ctrlCharsPattern.hasMatch(trimmed)) return '';
+  return trimmed;
+}
+
 String _required(Object? value) {
   final text = _text(value);
   if (text.isEmpty) throw const FormatException();
@@ -28,6 +37,90 @@ Map _map(Object? value) {
 List _array(Object? value) {
   if (value is! List) throw const FormatException();
   return value;
+}
+
+// Project.list can omit external Compose projects. Never keep label values.
+bool _noComposeLabels(Map row) {
+  final config = row['Config'];
+  final sources = [
+    if (row.containsKey('Labels')) row['Labels'],
+    if (row.containsKey('labels')) row['labels'],
+    if (config is Map && config.containsKey('Labels')) config['Labels'],
+  ];
+  return sources.isNotEmpty &&
+      sources.every((labels) =>
+          labels is Map &&
+          labels.keys.every((key) =>
+              key is String &&
+              !key.toLowerCase().startsWith('com.docker.compose.')));
+}
+
+typedef DockerNetwork = ({
+  String name,
+  String driver,
+  String subnet,
+  String gateway,
+  int? members,
+});
+
+class DockerNetworkSession {
+  DockerNetworkSession._(this._repo);
+  final DockerRepository _repo;
+  static const _api = 'SYNO.Docker.Network';
+  CancelToken? _active;
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    _active?.cancel();
+  }
+
+  DockerStatus failure(Object error) => _readFailure(error);
+
+  Future<List<DockerNetwork>> load() async {
+    if (_closed || _repo._closed || _active != null) {
+      throw StateError('inactive');
+    }
+    final token = _active = CancelToken();
+    _repo._readTokens.add(token);
+    try {
+      final info = await _repo._info(token, query: _api);
+      if (token.isCancelled) throw token.cancelError!;
+      if (managementCapability(info[_api], const {1}) == null) {
+        throw Exception('code: 104');
+      }
+      final response = await _repo._dio.post(
+          '${_repo._server}/webapi/entry.cgi',
+          data: {
+            'api': _api,
+            'version': '1',
+            'method': 'list',
+            '_sid': _repo._sid,
+          },
+          options: Options(
+              contentType: Headers.formUrlEncodedContentType,
+              followRedirects: false),
+          cancelToken: token);
+      if (token.isCancelled) throw token.cancelError!;
+      final rows = _array(_repo._data(response.data)['network']);
+      return rows.take(500).map((value) {
+        final row = _map(value);
+        final name = _cleanNetworkText(row['name']);
+        if (name.isEmpty) throw const FormatException();
+        final containers = row['containers'];
+        return (
+          name: name,
+          driver: _cleanNetworkText(row['driver']),
+          subnet: _cleanNetworkText(row['subnet']),
+          gateway: _cleanNetworkText(row['gateway']),
+          members: containers is List ? containers.length : null,
+        );
+      }).toList(growable: false);
+    } finally {
+      _repo._readTokens.remove(token);
+      _active = null;
+    }
+  }
 }
 
 class DockerRepository {
@@ -48,7 +141,12 @@ class DockerRepository {
     if (!_closed) _sampling = CancelToken();
   }
 
+  final _readTokens = <CancelToken>{};
   void cancel() {
+    for (final token in _readTokens.toList()) {
+      token.cancel();
+    }
+    _readTokens.clear();
     _packages?.close();
     _packages = null;
     _token.cancel();
@@ -123,13 +221,15 @@ class DockerRepository {
     );
   }
 
-  Future<Map> _info(CancelToken token) async {
+  DockerNetworkSession openNetworks() => DockerNetworkSession._(this);
+
+  Future<Map> _info(CancelToken token, {String? query}) async {
     final response = await _dio.get('$_server/webapi/query.cgi',
         queryParameters: {
           'api': 'SYNO.API.Info',
           'version': 1,
           'method': 'query',
-          'query': _apis.join(',')
+          'query': query ?? _apis.join(',')
         },
         options: Options(followRedirects: false),
         cancelToken: token);
@@ -156,6 +256,45 @@ class DockerRepository {
             followRedirects: false),
         cancelToken: api == _resource ? _sampling : _token);
     return _data(response.data);
+  }
+
+  Future<void> submit(DockerContainer item, DockerAction action) async {
+    final json = _json[_container];
+    if (json == null || _closed) throw StateError('unavailable');
+    final response = await _dio.post('$_server/webapi/entry.cgi',
+        data: {
+          'api': _container,
+          'version': '1',
+          'method': action.name,
+          'name': json ? jsonEncode(item.name) : item.name,
+          '_sid': _sid,
+        },
+        options: Options(
+            contentType: Headers.formUrlEncodedContentType,
+            followRedirects: false),
+        cancelToken: _token);
+    if (_map(response.data)['success'] != true) _data(response.data);
+  }
+
+  Future<void> submitProject(
+      DockerProject project, DockerProjectAction action) async {
+    final json = _json[_project];
+    if (json == null || _closed) throw StateError('unavailable');
+    final response = await _dio.post('$_server/webapi/entry.cgi',
+        data: {
+          'api': _project,
+          'version': '1',
+          'method': action.name,
+          'id': json ? jsonEncode(project.id) : project.id,
+          '_sid': _sid,
+        },
+        options: Options(
+            contentType: Headers.formUrlEncodedContentType,
+            followRedirects: false),
+        cancelToken: _token);
+    // Non-JSON stream output must never be treated as confirmed success.
+    if (response.data is! Map) throw const FormatException();
+    if (_map(response.data)['success'] != true) _data(response.data);
   }
 
   Future<DockerList> containers() async {
@@ -189,6 +328,11 @@ class DockerRepository {
             : DockerContainer(
                 id: id,
                 name: name,
+                noComposeLabels: _noComposeLabels(row),
+                isPackage: row['is_package'] is bool
+                    ? row['is_package'] as bool
+                    : null,
+                startedAt: DateTime.tryParse(_text(state['StartedAt'])),
                 image: _text(row['image']),
                 status: (status.isEmpty ? _text(row['status']) : status)
                     .toLowerCase(),

@@ -1,4 +1,5 @@
 import '../cinema/video_station.dart';
+import '../notes/notes_repository.dart';
 import '../docker/docker_repository.dart';
 import '../packages/package_repository.dart';
 import '../music/audio_station.dart';
@@ -65,6 +66,8 @@ class SynologyApi extends _SynologyApiBase
   }
 
   Dio get cinemaTransport => _dio;
+  NotesRepository noteStation(String server, String sid) =>
+      NotesRepository(_dio, _normalizeServer(server), sid);
   DockerRepository docker(String server, String sid) =>
       DockerRepository(_dio, _normalizeServer(server), sid);
   PackageRepository packages(String server, String sid) =>

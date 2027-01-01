@@ -113,6 +113,47 @@ class Station implements VideoStation {
 }
 
 void main() {
+  test('影视元数据只接受有效文本，去重后限制条数并保留角色', () {
+    final meta = stationMetadata({
+      'rating': ' 8.25 ',
+      'genre': [
+        null,
+        5,
+        '   ',
+        ' 科幻 ',
+        {'name': '科幻'},
+        '剧情',
+        '动作',
+        '历史',
+        '音乐',
+        '其他'
+      ],
+      'additional': {
+        'director': [' 导演甲 ', false],
+        'actor': [
+          {'name': ' 演员乙 ', 'role': ' 主角 '},
+          {'name': '演员丙', 'role': 1},
+          for (var i = 0; i < 20; i++) '演员$i',
+        ],
+      },
+    });
+    expect(meta.rating, '8.3');
+    expect(meta.genres, ['科幻', '剧情', '动作', '历史', '音乐']);
+    expect(meta.credits, hasLength(12));
+    expect(meta.credits.take(3), [
+      (name: '导演甲', role: '导演'),
+      (name: '演员乙', role: '主角'),
+      (name: '演员丙', role: '演员'),
+    ]);
+    final empty = stationMetadata({
+      'rating': 'NaN',
+      'additional': {'genre': false}
+    });
+    expect(empty.rating, isNull);
+    expect(empty.genres, isEmpty);
+    expect(empty.credits, isEmpty);
+  });
+
   late Station station;
   late CinemaCubit c;
   int expired = 0;

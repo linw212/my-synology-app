@@ -3,16 +3,26 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_synology_app/core/docker/docker_cubit.dart';
 import 'package:my_synology_app/features/docker/pages/docker_page.dart';
+import 'package:my_synology_app/shared/widgets/glass.dart';
 import 'core/docker_fixture.dart';
 
 void main() {
   Future<DockerCubit> mount(WidgetTester t, DockerFixture f,
-      {double width = 360, double scale = 1, bool dark = false}) async {
+      {Set<DockerAction>? enabled,
+      Set<DockerProjectAction>? enabledProjectActions,
+      double width = 360,
+      double scale = 1,
+      bool dark = false}) async {
     t.view.physicalSize = Size(width, 740);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final c = DockerCubit(f.repository(), () {});
+    final c = DockerCubit(
+      f.repository(),
+      () {},
+      enabled: enabled,
+      enabledProjectActions: enabledProjectActions,
+    );
     addTearDown(c.close);
     await t.pumpWidget(MaterialApp(
         theme: dark ? ThemeData.dark() : ThemeData.light(),
@@ -31,6 +41,108 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('独立容器需二次确认，取消不发请求，确认只提交一次', (t) async {
+    final f = DockerFixture();
+    final row = {
+      'id': 'one',
+      'name': 'sample',
+      'is_package': false,
+      'Labels': <String, String>{},
+      'status': 'running'
+    };
+    f.data[containerApi] = {
+      'containers': [row],
+      'total': 1
+    };
+    f.data[projectApi] = <String, Object>{};
+    final writes = <String>[];
+    f.onControl = (method) {
+      writes.add(method);
+      row['status'] = 'exited';
+    };
+    await mount(t, f, enabled: {DockerAction.stop});
+    await tap(t, 'sample');
+    await tap(t, '停止');
+    expect(find.byType(GlassAlert), findsOneWidget);
+    expect(find.textContaining('服务将中断'), findsOneWidget);
+    await tap(t, '取消');
+    expect(writes, isEmpty);
+    await tap(t, '停止');
+    await t.tap(find.widgetWithText(FilledButton, '停止'));
+    await t.pumpAndSettle();
+    expect(writes, ['stop']);
+    expect(find.byType(GlassAlert), findsOneWidget);
+    expect(find.textContaining('已核对状态'), findsOneWidget);
+  });
+
+  testWidgets('删除已停止容器需输入精确名称，项目启停须二次确认', (t) async {
+    final f = DockerFixture();
+    final row = {
+      'id': 'one',
+      'name': 'sample',
+      'is_package': false,
+      'Labels': <String, String>{},
+      'status': 'exited'
+    };
+    f.data[containerApi] = {
+      'containers': [row],
+      'total': 1
+    };
+    final pRow = {
+      'name': 'media',
+      'status': 'RUNNING',
+      'containerIds': ['c99']
+    };
+    f.data[projectApi] = {'p01': pRow};
+    final writes = <String>[];
+    f.onControl = (method) {
+      writes.add('c:$method');
+      f.data[containerApi] = {'containers': [], 'total': 0};
+    };
+    f.onProjectControl = (method, id) {
+      writes.add('p:$method:$id');
+      pRow['status'] = 'STOPPED';
+    };
+    await mount(
+      t,
+      f,
+      enabled: {DockerAction.delete},
+      enabledProjectActions: {DockerProjectAction.stop},
+    );
+    await tap(t, '容器');
+    await tap(t, 'sample');
+    await tap(t, '删除');
+    expect(find.byType(GlassAlert), findsOneWidget);
+    final confirmBtn = find.widgetWithText(FilledButton, '删除');
+    expect(t.widget<FilledButton>(confirmBtn).onPressed, isNull);
+    await t.enterText(find.byType(TextField), 'wrong');
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(confirmBtn).onPressed, isNull);
+    await t.enterText(find.byType(TextField), 'sample');
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(confirmBtn).onPressed, isNotNull);
+    await t.tap(confirmBtn);
+    await t.pumpAndSettle();
+    expect(writes, ['c:delete']);
+    await tap(t, '关闭');
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+
+    await tap(t, 'Compose');
+    await tap(t, 'media');
+    await tap(t, '停止项目');
+    expect(find.byType(GlassAlert), findsOneWidget);
+    expect(find.textContaining('1 个成员容器'), findsOneWidget);
+    await tap(t, '取消');
+    expect(writes, ['c:delete']);
+    await tap(t, '停止项目');
+    await t.tap(find.widgetWithText(FilledButton, '停止项目'));
+    await t.pumpAndSettle();
+    expect(writes, ['c:delete', 'p:stop:"p01"']);
+    expect(find.textContaining('已核对状态'), findsOneWidget);
+  });
   testWidgets('会话失效后如认证未返回，清除快照并保留重试入口', (t) async {
     final f = DockerFixture();
     final c = await mount(t, f);
@@ -134,6 +246,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('服务已停止'), findsWidgets);
     expect(find.text('暂无运行中的容器'), findsNothing);
+    expect(
+        t
+            .widget<IconButton>(find.ancestor(
+                of: find.byTooltip('镜像列表'), matching: find.byType(IconButton)))
+            .onPressed,
+        isNull);
   });
   for (final width in [320.0, 800.0]) {
     testWidgets('深色大字布局 $width，退后台停止轮询', (t) async {

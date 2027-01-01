@@ -8,6 +8,7 @@ import 'package:my_synology_app/core/api/web_proxy_helper.dart';
 import 'package:my_synology_app/core/auth/repositories/auth_repository.dart';
 import 'package:my_synology_app/core/crypto/crypto_service.dart';
 import 'package:my_synology_app/core/system/models/system_info.dart';
+import 'package:my_synology_app/features/gallery/widgets/gallery_bottom_bar.dart';
 import 'package:my_synology_app/main.dart';
 import 'package:my_synology_app/shared/widgets/glass_dock.dart';
 import 'package:my_synology_app/shared/widgets/glass_lens.dart';
@@ -122,9 +123,17 @@ void main() {
     await tester.binding.handlePopRoute();
     await settle();
     await tap('图库');
+    expect(find.byType(GlassDock), findsNothing);
+    expect(find.byType(GalleryBottomBar), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(GalleryBottomBar),
+            matching: find.byType(GlassLens)),
+        findsWidgets);
     await tester.longPress(find.byKey(const ValueKey('media-1')));
     await settle();
     expect(find.byType(GlassDock), findsNothing);
+    expect(find.byType(GalleryBottomBar), findsNothing);
     for (final label in ['下载', '删除', '添加相册', '收藏']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }
@@ -136,7 +145,8 @@ void main() {
     expect(writes, isEmpty);
     await tap('收藏');
     expect(writes, List.filled(4, 'set_favorite'));
-    expect(find.byType(GlassDock), findsOneWidget);
+    expect(find.byType(GalleryBottomBar), findsOneWidget);
+    expect(find.byType(GlassDock), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

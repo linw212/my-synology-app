@@ -177,7 +177,7 @@ void main() {
       hold = true;
       await tap('重试');
       disconnected = false;
-      await tap('共享');
+      await tap('共享空间');
       lateFolder.complete();
       await settle();
       expect(find.text('共享空间'), findsOneWidget);
@@ -185,7 +185,8 @@ void main() {
       expect(find.textContaining('响应前中断'), findsNothing);
       expect(requests, contains('SYNO.FotoTeam.Browse.Item.list'));
       disconnected = true;
-      await tap('首页');
+      await tester.tap(find.byType(BackButton));
+      await settle();
       await tap('下载管理');
       problem();
       disconnected = false;

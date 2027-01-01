@@ -23,6 +23,8 @@ part 'episodes.dart';
 part 'cover.dart';
 part 'editor.dart';
 part 'detail_ui.dart';
+part 'detail_hero.dart';
+part 'episode_shelf.dart';
 
 void openCinema(BuildContext context, {bool manage = false}) {
   final cubit = context.read<CinemaCubit>()..refresh();

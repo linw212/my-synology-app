@@ -1,5 +1,7 @@
 import 'dart:async';
+import '../api/management_operation_guard.dart';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/session_error_helper.dart';
@@ -7,6 +9,7 @@ import 'docker_models.dart';
 import 'docker_repository.dart';
 
 export 'docker_models.dart';
+part 'docker_control.dart';
 
 enum _Lane { discovery, containers, projects, resources }
 
@@ -30,11 +33,34 @@ DockerStatus _failure(Object error) {
 
 class DockerCubit extends Cubit<DockerState> {
   DockerCubit(this._repo, this._expired,
-      {SharedPreferences? prefs, String? server, String? user})
-      : _prefs = prefs,
+      {SharedPreferences? prefs,
+      String? server,
+      String? user,
+      this.controlBudget = const Duration(seconds: 15),
+      this.verifyDelay = const Duration(seconds: 1),
+      ManagementOperationGuard? guard,
+      Set<DockerAction>? enabled,
+      Set<DockerProjectAction>? enabledProjectActions})
+      : guard = guard ?? ManagementOperationGuard(),
+        enabled = Set.unmodifiable(enabled ?? _verifiedActions),
+        enabledProjectActions =
+            Set.unmodifiable(enabledProjectActions ?? _verifiedProjectActions),
+        _prefs = prefs,
         _prefKey = _key(server, user),
         super(DockerState(interval: _initial(prefs, _key(server, user))));
   final DockerRepository _repo;
+  DockerRepository get repository => _repo;
+  void reportSessionError(Object e) {
+    if (!isClosed) _expiredSession(e);
+  }
+
+  final ManagementOperationGuard guard;
+  final Duration verifyDelay, controlBudget;
+  final Set<DockerAction> enabled;
+  final Set<DockerProjectAction> enabledProjectActions;
+  bool _controlling = false, _denied = false, _projectDenied = false;
+  final _pending = <String, _Pending>{};
+  final _pendingProjects = <String, _PendingProject>{};
   final void Function() _expired;
   final SharedPreferences? _prefs;
   final String? _prefKey;
@@ -42,6 +68,7 @@ class DockerCubit extends Cubit<DockerState> {
   final _failures = <_Lane, int>{};
   int _generation = 0, _sample = 0;
   bool _visible = false, _readingContainers = false;
+  void _notifyControl() => emit(state.copyWith());
   bool _active(int id) => !isClosed && id == _generation;
   void _stop() {
     _generation++;
@@ -135,7 +162,7 @@ class DockerCubit extends Cubit<DockerState> {
   }
 
   Future<void> refresh() async {
-    if (isClosed) return;
+    if (isClosed || _controlling) return;
     _stop();
     final id = _generation;
     emit(state.copyWith(
@@ -192,6 +219,7 @@ class DockerCubit extends Cubit<DockerState> {
     try {
       final data = await _repo.projects();
       if (!_active(id)) return;
+      _reconcileProjects(data);
       emit(state.copyWith(projects: data, projectsStatus: DockerStatus.ready));
     } catch (e) {
       if (!_active(id) || _expiredSession(e)) return;
@@ -238,6 +266,7 @@ class DockerCubit extends Cubit<DockerState> {
     }
     _readingContainers = false;
     _schedule(_Lane.containers, id, DockerStatus.ready, () => _containers(id));
+    _reconcile(list);
     final running = _running(list.items);
     final previous = {
       for (final item in _running(state.containers)) item.id: item.name

@@ -402,7 +402,8 @@ class _StationBrowserState extends State<_StationBrowser> {
                                     play(lib, kind, item, child, queue);
                                   }
                                 }, selectedSeason,
-                                    (season) => selectedSeason = season);
+                                    (season) => selectedSeason = season,
+                                    key: ValueKey((lib, item, children)));
                               });
                         }),
                     Positioned(

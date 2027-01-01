@@ -186,7 +186,7 @@ extension _Installed on _PackagesPageState {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(children: [
-                      _PackageIcon(id, p?.icon ?? e?.icon),
+                      packageIconFor(id, p, e),
                       const SizedBox(width: 12),
                       Expanded(
                           child: Column(

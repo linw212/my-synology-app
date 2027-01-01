@@ -7,6 +7,7 @@ import 'package:my_synology_app/core/api/synology_photos_api.dart';
 import 'package:my_synology_app/core/gallery/bloc/gallery_bloc.dart';
 import 'package:my_synology_app/core/gallery/repositories/gallery_repository.dart';
 import 'package:my_synology_app/features/gallery/pages/gallery_page.dart';
+import 'package:my_synology_app/features/gallery/widgets/gallery_bottom_bar.dart';
 
 Finder photo(int id) => find.byKey(ValueKey('media-$id'));
 
@@ -81,15 +82,18 @@ void main() {
     });
   }
 
-  testWidgets('时间线切换合集，多选时最后一行位于操作栏上方', (tester) async {
+  testWidgets('底栏图库切换合集，多选时最后一行位于操作栏上方', (tester) async {
     await gallery(tester);
-    expect(find.text('时间线'), findsOneWidget);
-    await tester.tap(find.text('合集'));
+    final bottomBar = find.byType(GalleryBottomBar);
+    expect(find.text('时间线'), findsNothing);
+    expect(find.descendant(of: bottomBar, matching: find.text('图库')),
+        findsOneWidget);
+    await tester.tap(find.descendant(of: bottomBar, matching: find.text('合集')));
     await tester.pumpAndSettle();
-    for (final label in ['相册', '文件夹', '共享']) {
+    for (final label in ['相册', '文件夹', '共享空间']) {
       expect(find.text(label), findsOneWidget);
     }
-    await tester.tap(find.text('时间线'));
+    await tester.tap(find.descendant(of: bottomBar, matching: find.text('图库')));
     await tester.pumpAndSettle();
     await tester.longPress(photo(1));
     await tester.pumpAndSettle();
@@ -142,7 +146,7 @@ void main() {
     await tester.pump();
     expect(find.text('已选择 1 项'), findsOneWidget);
     await tester.tap(photo(3));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('全选'), findsNothing);
   });
   testWidgets('年视图在右边缘连续横滚滑选', (tester) async {

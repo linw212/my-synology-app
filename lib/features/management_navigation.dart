@@ -12,10 +12,12 @@ class ManagementLinks {
       {required this.docker,
       required this.packages,
       required this.music,
+      this.notes,
       required this.selectTab});
   final DockerCubit Function() docker;
   final PackageCubit Function() packages;
   final VoidCallback music;
+  final VoidCallback? notes;
   final ValueChanged<int> selectTab;
 }
 
@@ -28,16 +30,22 @@ Widget provideManagement(BuildContext context, Widget child) {
   return RepositoryProvider.value(value: links, child: child);
 }
 
-bool canOpenPackage(BuildContext context, String id) =>
-    context.read<ManagementLinks?>() != null &&
-    const {
-      'ContainerManager',
-      'Docker',
-      'AudioStation',
-      'DownloadStation',
-      'SynologyPhotos',
-      'FileStation'
-    }.contains(id);
+void openNotes(BuildContext context) =>
+    context.read<ManagementLinks?>()?.notes?.call();
+
+bool canOpenPackage(BuildContext context, String id) {
+  final links = context.read<ManagementLinks?>();
+  if (id == 'NoteStation') return links?.notes != null;
+  return links != null &&
+      const {
+        'ContainerManager',
+        'Docker',
+        'AudioStation',
+        'DownloadStation',
+        'SynologyPhotos',
+        'FileStation'
+      }.contains(id);
+}
 
 void openPackageApp(BuildContext context, String id) {
   final links = context.read<ManagementLinks?>();
@@ -46,6 +54,8 @@ void openPackageApp(BuildContext context, String id) {
     case 'ContainerManager':
     case 'Docker':
       openDocker(context);
+    case 'NoteStation':
+      links.notes?.call();
     case 'AudioStation':
       links.music();
     case 'FileStation':

@@ -5,6 +5,27 @@ import 'package:my_synology_app/core/packages/package_catalog.dart';
 import 'package:my_synology_app/core/packages/package_cubit.dart';
 import 'package:my_synology_app/core/packages/package_repository.dart';
 
+class _CountedEntry extends CatalogEntry {
+  _CountedEntry(String id) : super(id: id, name: id);
+  int reads = 0;
+  @override
+  String get id {
+    reads++;
+    return super.id;
+  }
+}
+
+class _CountedPackage extends Fake implements NasPackage {
+  _CountedPackage(this._id);
+  final String _id;
+  int reads = 0;
+  @override
+  String get id {
+    reads++;
+    return _id;
+  }
+}
+
 class _Repo extends PackageRepository {
   _Repo() : super(Dio(), 'https://nas.invalid', '');
   final calls = <String>[];
@@ -37,6 +58,51 @@ class _Repo extends PackageRepository {
 }
 
 void main() {
+  test('目录按 ID 查询只读取一次清单，三个同 ID 条目仍有歧义', () {
+    final entries = List.generate(100, (i) => _CountedEntry('p$i'));
+    final catalog = CatalogSnapshot(entries: [
+      ...entries,
+      const CatalogEntry(id: 'p0', name: 'a', version: '1'),
+      const CatalogEntry(id: 'p0', name: 'b', version: '2'),
+    ]);
+    for (var i = 0; i < entries.length; i++) {
+      expect(catalog.find('p$i'), same(i == 0 ? null : entries[i]));
+    }
+    expect(catalog.find('missing'), isNull);
+    expect(entries.fold<int>(0, (n, e) => n + e.reads), entries.length);
+    expect(catalog.versions, isEmpty);
+  });
+  test('已安装清单按 ID 查询只读取一次清单，重复 ID 仍返回首项', () {
+    final items = List.generate(100, (i) => _CountedPackage('p$i'));
+    final list = PackageList([...items, _CountedPackage('p0')], true);
+    for (var i = 0; i < items.length; i++) {
+      expect(list.find('p$i'), same(items[i]));
+    }
+    expect(list.find('missing'), isNull);
+    expect(items.fold<int>(0, (n, e) => n + e.reads), items.length);
+  });
+  test('快照冻结输入，最新发布复用只读排序且不改变目录顺序', () {
+    final entries = [
+      CatalogEntry(id: 'a', name: 'a', releasedAt: DateTime(2025)),
+      CatalogEntry(
+          id: 'b', name: 'b', version: '2', releasedAt: DateTime(2026)),
+    ];
+    final installed = [
+      NasPackage.parse({'id': 'a'})!
+    ];
+    final catalog = CatalogSnapshot(entries: entries);
+    final list = PackageList(installed, true);
+    entries.clear();
+    installed.clear();
+    expect(catalog.latest.map((entry) => entry.id), ['b', 'a']);
+    expect(catalog.latest, same(catalog.latest));
+    expect(catalog.latest.clear, throwsUnsupportedError);
+    expect(catalog.entries.map((entry) => entry.id), ['a', 'b']);
+    expect(catalog.versions, {'b': '2'});
+    expect(catalog.entries.clear, throwsUnsupportedError);
+    expect(list.find('a'), same(list.items.single));
+    expect(list.items.clear, throwsUnsupportedError);
+  });
   test('多源同 ID 保留，排除测试版、错误日期和未经证实的发布者来源', () {
     final catalog = CatalogSnapshot.parse({
       'packages': [
@@ -94,6 +160,69 @@ void main() {
             }),
         throwsFormatException);
   });
+
+  test('解析真实 DSM 7.4 目录字段：dname、desc、changelog、多分类、source、依赖与缩略图链接', () {
+    final catalog = CatalogSnapshot.parse({
+      'categories': [
+        {'id': 'backup', 'dname': '备份'},
+        {'id': 'business', 'dname': '商业'},
+        {'id': 'utilities', 'dname': '实用工具'},
+      ],
+      'packages': [
+        {
+          'id': 'DemoOfficial',
+          'dname': '官方示例',
+          'version': '3.2.4-25568',
+          'source': 'syno',
+          'category': ['backup', 'business'],
+          'desc': '<p>描述&nbsp;&amp;&nbsp;说明</p>',
+          'changelog': '<ol><li>第一项</li><li>第二项</li></ol>',
+          'deppkgs': {
+            'SMBService': '',
+            'SynoFinder': {'>=': '1.5.1-0504'},
+          },
+          'thumbnail': [
+            'https://packages.example.invalid/DemoOfficial/thumb_72.png',
+            'https://packages.example.invalid/DemoOfficial/thumb_256.png',
+          ],
+          'thumbnail_retina': [
+            'https://packages.example.invalid/DemoOfficial/thumb_256.png',
+          ],
+        },
+        {
+          'id': 'DemoCommunity',
+          'dname': '社区示例',
+          'version': '4.4.8-53',
+          'source': 'others',
+          'category': ['utilities'],
+          'deppkgs': 'synocli-videodriver>=1.5-10:synocli-videodriver-tools',
+          'thumbnail': [
+            'https://community.example.invalid/DemoCommunity/icon_72.png',
+            'https://community.example.invalid/DemoCommunity/icon_256.png',
+          ],
+        },
+      ],
+    });
+
+    final official = catalog.find('DemoOfficial')!;
+    expect(official.name, '官方示例');
+    expect(official.source, CatalogSource.official);
+    expect(official.category, '备份');
+    expect(official.categories, ['备份', '商业']);
+    expect(official.description, '描述 & 说明');
+    expect(official.releaseNotes, '第一项\n第二项');
+    expect(official.dependencies, ['SMBService', 'SynoFinder']);
+    expect(official.thumbLink,
+        'https://packages.example.invalid/DemoOfficial/thumb_256.png');
+
+    final community = catalog.find('DemoCommunity')!;
+    expect(community.source, CatalogSource.community);
+    expect(community.category, '实用工具');
+    expect(community.dependencies,
+        ['synocli-videodriver', 'synocli-videodriver-tools']);
+    expect(community.thumbLink,
+        'https://community.example.invalid/DemoCommunity/icon_256.png');
+  });
   test('缺构建号不猜测版本，同版本与旧版本可比较', () {
     expect(comparePackageVersion('2.1', '2.1-9'), isNull);
     expect(comparePackageVersion('2.1', '2.1.0'), isFalse);
@@ -146,7 +275,7 @@ void main() {
     repo.read = () => pending.future;
     final check = cubit.checkUpdates();
     await cubit.close();
-    pending.complete(const CatalogSnapshot(entries: []));
+    pending.complete(CatalogSnapshot(entries: const []));
     await check;
     expect(repo.calls, ['list', 'catalog']);
     expect(cubit.state.catalog, isNull);
@@ -175,8 +304,8 @@ void main() {
   test('显式不同来源不比较版本', () {
     final item =
         NasPackage.parse({'id': 'demo', 'source_id': 'a', 'version': '1'})!;
-    const state = PackageState(
-        catalog: CatalogSnapshot(entries: [
+    final state = PackageState(
+        catalog: CatalogSnapshot(entries: const [
       CatalogEntry(id: 'demo', name: 'demo', version: '3', sourceId: 'b')
     ]));
     expect(state.evidence(item), UpdateEvidence.unknown);

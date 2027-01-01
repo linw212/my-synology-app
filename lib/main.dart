@@ -4,6 +4,7 @@ import 'features/management_navigation.dart';
 import 'features/dashboard/home_layout.dart';
 import 'features/cinema/page.dart';
 import 'features/music/pages/music_page.dart';
+import 'features/notes/notes_page.dart';
 import 'core/cinema/cubit.dart';
 import 'core/packages/package_cubit.dart';
 import 'core/music/music_cubit.dart';
@@ -106,6 +107,8 @@ class SynologyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
+        RepositoryProvider<SynologyApi>.value(value: api),
+        RepositoryProvider<AuthRepository>.value(value: authRepo),
         BlocProvider(
             create: (_) => AppPreferences(prefs, onTimeout: api.setTimeout)),
         BlocProvider<ThemeBloc>(
@@ -165,12 +168,12 @@ class SynologyApp extends StatelessWidget {
                             final auth = context.read<AuthBloc>();
                             return PackageCubit(api.packages(server, sid),
                                 () => auth.add(const AuthRefreshSession()),
+                                guard: context.read<DockerCubit>().guard,
                                 onChanged: (id) {
-                                  if (id == 'ContainerManager' ||
-                                      id == 'Docker') {
-                                    context.read<DockerCubit>().invalidate();
-                                  }
-                                },
+                              if (id == 'ContainerManager' || id == 'Docker') {
+                                context.read<DockerCubit>().invalidate();
+                              }
+                            },
                                 prefs: prefs,
                                 server: server,
                                 user: authState.user.username);
@@ -463,7 +466,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     context.read<AuthBloc>().add(const AuthRefreshSession());
   }
 
-  bool _gallerySelecting = false;
   bool _filesSelecting = false;
   int _currentIndex = 0;
 
@@ -497,13 +499,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         return BlocListener<GalleryBloc, GalleryState>(
           listenWhen: (_, state) => state is GallerySessionExpired,
           listener: _refreshSession,
-          child: GalleryPage(
-              key: _gallery,
-              onSelectionChanged: (active) {
-                if (_gallerySelecting != active) {
-                  setState(() => _gallerySelecting = active);
-                }
-              }),
+          child: GalleryPage(key: _gallery, onExit: () => _selectTab(0)),
         );
       case 3:
         return BlocListener<DownloadBloc, DownloadState>(
@@ -530,51 +526,61 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             listener: (context, state) =>
                 Navigator.of(context).popUntil((r) => r.isFirst),
             child: RepositoryProvider<ManagementLinks>.value(
-              value: ManagementLinks(
-                docker: () => context.read<DockerCubit>(),
-                packages: () => context.read<PackageCubit>(),
-                music: () => openMusic(context),
-                selectTab: (i) {
-                  Navigator.of(context).popUntil((route) => route.isFirst);
-                  _selectTab(i);
-                },
-              ),
-              child: PopScope(
-                canPop: _currentIndex == 0,
-                onPopInvokedWithResult: (didPop, _) {
-                  if (!didPop && _currentIndex != 0) _back();
-                },
-                child: GlassScaffold(
-                  drawer: _currentIndex == 0
-                      ? AccountDrawer(onSettings: () => _selectTab(4))
-                      : null,
-                  extendBody: false,
-                  body: SafeArea(
-                      bottom: false,
-                      child: IndexedStack(
-                        index: _currentIndex,
-                        children: List.generate(_initializedPages.length, (i) {
-                          final page = _initializedPages[i];
-                          if (page == null) return const SizedBox.shrink();
-                          return TickerMode(
-                              enabled: _currentIndex == i,
-                              child: PrimaryScrollController(
-                                  controller: _scroll[i],
-                                  child: i == 0 || i == 4
-                                      ? page
-                                      : SafeArea(top: false, child: page)));
-                        }),
-                      )),
-                  bottomNavigationBar: _currentIndex >= 3 ||
-                          (_currentIndex == 1 && _filesSelecting) ||
-                          (_currentIndex == 2 && _gallerySelecting) ||
-                          MediaQuery.viewInsetsOf(context).bottom > 0
-                      ? null
-                      : HomeDock(
-                          layout: context.watch<HomeLayoutCubit?>()?.state ??
-                              HomeLayout.defaults,
-                          destination: _currentIndex == 2 ? 3 : _currentIndex,
-                          onSelect: _selectDestination),
-                )))));
+                value: ManagementLinks(
+                  docker: () => context.read<DockerCubit>(),
+                  packages: () => context.read<PackageCubit>(),
+                  music: () => openMusic(context),
+                  notes: () {
+                    // Leave only the NAS home screen below Note Station.
+                    if (_currentIndex != 0) _selectTab(0);
+                    Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute<void>(
+                            settings: const RouteSettings(name: '/notes'),
+                            builder: (_) => const NotesPage()),
+                        (route) => route.isFirst);
+                  },
+                  selectTab: (i) {
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    _selectTab(i);
+                  },
+                ),
+                child: PopScope(
+                    canPop: _currentIndex == 0,
+                    onPopInvokedWithResult: (didPop, _) {
+                      if (!didPop && _currentIndex != 0) _back();
+                    },
+                    child: GlassScaffold(
+                      drawer: _currentIndex == 0
+                          ? AccountDrawer(onSettings: () => _selectTab(4))
+                          : null,
+                      extendBody: false,
+                      body: SafeArea(
+                          bottom: false,
+                          child: IndexedStack(
+                            index: _currentIndex,
+                            children:
+                                List.generate(_initializedPages.length, (i) {
+                              final page = _initializedPages[i];
+                              if (page == null) return const SizedBox.shrink();
+                              return TickerMode(
+                                  enabled: _currentIndex == i,
+                                  child: PrimaryScrollController(
+                                      controller: _scroll[i],
+                                      child: i == 0 || i == 2 || i == 4
+                                          ? page
+                                          : SafeArea(top: false, child: page)));
+                            }),
+                          )),
+                      bottomNavigationBar: _currentIndex >= 2 ||
+                              (_currentIndex == 1 && _filesSelecting) ||
+                              MediaQuery.viewInsetsOf(context).bottom > 0
+                          ? null
+                          : HomeDock(
+                              layout:
+                                  context.watch<HomeLayoutCubit?>()?.state ??
+                                      HomeLayout.defaults,
+                              destination: _currentIndex,
+                              onSelect: _selectDestination),
+                    )))));
   }
 }

@@ -182,6 +182,8 @@ class DashboardPage extends StatelessWidget {
                                                         openDocker(context);
                                                       case 'cinema':
                                                         openCinema(context);
+                                                      case 'notes':
+                                                        openNotes(context);
                                                       case 'music':
                                                         openMusic(context);
                                                       case 'performance':

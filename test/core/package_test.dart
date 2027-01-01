@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:my_synology_app/core/api/management_operation_guard.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
@@ -29,6 +30,7 @@ void main() {
   const control = '$service.Control';
   final calls = <RequestOptions>[];
   late Map<String, dynamic> discovery;
+  late ManagementOperationGuard guard;
   late PackageCubit cubit;
   late List<dynamic> items;
   late int expired;
@@ -94,7 +96,9 @@ void main() {
             }
           };
         } else if (r.data['api'] == service) {
-          result = listError == null
+          result = listError == null ||
+                  (const {101, 120}.contains(listError) &&
+                      !r.data['additional'].contains('installed_info'))
               ? {
                   'success': true,
                   'data': {'packages': items}
@@ -117,9 +121,11 @@ void main() {
         }
         h.resolve(Response(requestOptions: r, data: result));
       }));
+    guard = ManagementOperationGuard();
     cubit = PackageCubit(
         SynologyApi(dio).packages('https://nas.invalid:5001', 'sensitive'),
         () => expired++,
+        guard: guard,
         interval: Duration.zero,
         prefs: prefs,
         server: 'nas',
@@ -128,6 +134,23 @@ void main() {
       if (!cubit.isClosed) await cubit.close();
       dio.close(force: true);
     });
+  });
+
+  test('套件管理与容器操作共用互斥锁，失败后释放', () async {
+    items.first['id'] = 'ContainerManager';
+    await cubit.load();
+    final item = cubit.state.list!.items.first;
+    expect(guard.acquire(), isTrue);
+    await cubit.change(item);
+    expect(writes(), isEmpty);
+    guard.release();
+    controlError = 105;
+    final pending = cubit.change(item);
+    expect(guard.acquire(), isFalse);
+    await pending;
+    expect(writes(), hasLength(1));
+    expect(guard.acquire(), isTrue);
+    guard.release();
   });
 
   test('重启须先确认停止，再启动并验证，连点不重复发送', () async {
@@ -253,19 +276,74 @@ void main() {
     expect(item('7.0-12', '8.0-beta').hasUpdate, isFalse);
   });
 
-  test('扩展字段不兼容仅降级读一次，保留基础状态', () async {
-    listError = 101;
-    await cubit.load();
-    final lists = calls.where((r) => r.data?['method'] == 'list').toList();
-    expect(lists.length, 2);
-    expect(lists.last.data['additional'], isNot(contains('installed_info')));
-    expect(lists.last.data['additional'], contains('status'));
-    expect(writes(), isEmpty);
+  test('基础字段降级只读，完整响应恢复后才允许启停', () async {
+    final repo = PackageRepository(dio, 'https://nas.invalid', 'fixture');
+    addTearDown(repo.close);
+    for (final code in [101, 120]) {
+      listError = code;
+      final basic = await repo.list();
+      expect(basic.control, isFalse);
+      await expectLater(
+          repo.control(basic.find('AudioStation')!), throwsA(anything));
+      expect(writes(), isEmpty);
+      listError = null;
+      expect((await repo.list()).control, isTrue);
+    }
+  });
+
+  test('list 不请求 icon，遇 101 或 120 时降级为基础字段', () async {
+    for (final code in [101, 120]) {
+      calls.clear();
+      listError = code;
+      await cubit.load();
+      final lists = calls.where((r) => r.data?['method'] == 'list').toList();
+      expect(lists.length, 2, reason: 'code=$code');
+      expect(lists.first.data['additional'], isNot(contains('"icon"')));
+      expect(lists.first.data['additional'], contains('installed_info'));
+      expect(lists.last.data['additional'], isNot(contains('installed_info')));
+      expect(lists.last.data['additional'], contains('status'));
+      expect(writes(), isEmpty);
+    }
+  });
+
+  test('解析真实 DSM 7.4 installed_info.path、Map 依赖与 upgrade 对象', () {
+    final item = NasPackage.parse({
+      'id': 'DemoPkg',
+      'name': 'Demo Package',
+      'version': '4.10.2.0-724100200',
+      'additional': {
+        'status': 'running',
+        'startable': true,
+        'installed_info': {
+          'is_brick': false,
+          'is_broken': false,
+          'path': '/volume2/@appstore/DemoPkg',
+        },
+        'dependent_packages': {
+          'SMBService': '',
+          'WebStation': {'>=': '3.0.0-0280'},
+        },
+        'available_operation': {
+          'upgrade': {
+            'version': '4.10.3.0-724100300',
+            'changelog': '<p>Fix crash</p><br><li>Better speed</li>',
+          },
+        },
+      },
+    })!;
+    expect(item.location, '/volume2/@appstore/DemoPkg');
+    expect(item.dependencies, ['SMBService', 'WebStation']);
+    expect(item.dsmUpgrade, isTrue);
+    expect(item.hasUpdate, isTrue);
+    expect(item.offeredVersion, '4.10.3.0-724100300');
+    expect(item.updateVersion, '4.10.3.0-724100300');
+    expect(item.releaseNotes, 'Fix crash\n\nBetter speed');
   });
 
   test('协商列表版本，凭据只随表单提交，识别字段及只读限制', () async {
     await cubit.load();
-    expect(calls.first.uri.queryParameters['query'], '$service,$control');
+    expect(calls.first.uri.queryParameters['query'],
+        '$service,$control,$service.Thumb,$service.Thumb.Server');
     expect(
         calls.every((r) =>
             !r.followRedirects && !r.uri.toString().contains('sensitive')),

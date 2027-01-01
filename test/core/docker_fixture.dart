@@ -9,6 +9,10 @@ const containerApi = 'SYNO.Docker.Container',
 
 class DockerFixture {
   int? dockerInfoError;
+  void Function(String method)? onControl;
+  void Function(String method, String id)? onProjectControl;
+  Object? projectControlResponse;
+  Map<String, Object>? detailData;
   final pages = <int, Object>{};
   final calls = <RequestOptions>[];
   final errors = <String, int>{};
@@ -57,21 +61,76 @@ class DockerFixture {
       key: {'path': 'entry.cgi', 'maxVersion': 1, 'requestFormat': 'JSON'}
   };
   int count(String api) => calls.where((r) => r.data?['api'] == api).length;
-  Completer<void>? delay;
+  Completer<void>? delay, controlDelay;
   DockerRepository repository() {
     final dio = Dio()
       ..interceptors.add(InterceptorsWrapper(onRequest: (r, h) async {
         calls.add(r);
         final api = r.data?['api'];
+        final method = r.data?['method'];
+        final isContainerGet = api == containerApi && method == 'get';
+        final control = api == containerApi &&
+            const {'start', 'stop', 'restart', 'delete'}.contains(method);
+        final projectControl =
+            api == projectApi && const {'start', 'stop'}.contains(method);
+        if (control) onControl?.call(method);
+        if (projectControl) {
+          onProjectControl?.call(method, '${r.data['id']}');
+        }
+        if ((control || projectControl) && controlDelay != null) {
+          await controlDelay!.future;
+        }
         final error = api == null &&
                 r.queryParameters['query'].toString().contains(containerApi)
             ? dockerInfoError
             : errors[api];
-        final payload = api == null
-            ? caps
-            : api == containerApi
-                ? (pages[int.parse(r.data['offset'])] ?? data[api])
-                : data[api];
+        if (projectControl && error == null && projectControlResponse != null) {
+          h.resolve(Response(requestOptions: r, data: projectControlResponse));
+          return;
+        }
+        final payload = (control || projectControl)
+            ? null
+            : api == null
+                ? caps
+                : isContainerGet
+                    ? (detailData ??
+                        {
+                          'details': {
+                            'Env': ['TOKEN=sensitive'],
+                            'Config': {
+                              'Labels': {'secret': 'sensitive'},
+                              'Cmd': ['--password=sensitive'],
+                            },
+                            'HostConfig': {
+                              'PortBindings': {
+                                '80/tcp': [
+                                  {'HostIp': '', 'HostPort': '8080'}
+                                ]
+                              },
+                              'NetworkMode': 'bridge',
+                              'RestartPolicy': {'Name': 'unless-stopped'},
+                            },
+                            'Mounts': [
+                              {
+                                'Type': 'bind',
+                                'Source': '/volume1/secret-host-path',
+                                'Destination': '/config',
+                                'RW': false,
+                              }
+                            ],
+                            'NetworkSettings': {
+                              'Networks': {'media_net': {}}
+                            },
+                          },
+                          'profile': {
+                            'env_variables': [
+                              {'key': 'SECRET', 'value': 'sensitive'}
+                            ]
+                          }
+                        })
+                    : api == containerApi
+                        ? (pages[int.parse(r.data['offset'])] ?? data[api])
+                        : data[api];
         if (api == resourceApi && delay != null) await delay!.future;
         h.resolve(Response(
             requestOptions: r,

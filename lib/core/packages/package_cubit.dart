@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import '../api/management_operation_guard.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../utils/session_error_helper.dart';
 import 'package_repository.dart';
 import 'package_catalog.dart';
 
+part 'package_install.dart';
+
 class PackageState {
   final PackageList? list;
+  final Map<String, PackageInstallTarget> _pending;
   final bool loading;
   final String? error, notice, operating;
   final CatalogSnapshot? catalog;
@@ -14,7 +20,8 @@ class PackageState {
   final String? catalogError;
   final DateTime? catalogUpdatedAt, listUpdatedAt;
   const PackageState(
-      {this.list,
+      {Map<String, PackageInstallTarget> pending = const {},
+      this.list,
       this.catalog,
       this.catalogLoading = false,
       this.catalogError,
@@ -23,7 +30,8 @@ class PackageState {
       this.loading = false,
       this.error,
       this.notice,
-      this.operating});
+      this.operating})
+      : _pending = pending;
 
   int get updateCount => error == null && list?.complete == true
       ? list?.items.where((item) => item.dsmUpgrade).length ?? 0
@@ -61,19 +69,25 @@ class PackageState {
     if (installed == null) return null;
     final evidence = PackageState(catalog: snapshot);
     return PackageList(
-        List.unmodifiable(installed.items
-            .map((item) => item.withUpdateVersion(evidence.versionFor(item)))),
+        installed.items
+            .map((item) => item.withUpdateVersion(evidence.versionFor(item))),
         installed.control,
         complete: installed.complete);
   }
 
   PackageState _installed(
-          {PackageList? list,
+          {Map<String, PackageInstallTarget>? pending,
+          PackageList? list,
           bool loading = false,
           String? notice,
           String? error,
           String? operating}) =>
       PackageState(
+          pending: pending ??
+              (list == null || identical(list, this.list) || _pending.isEmpty
+                  ? _pending
+                  : Map.unmodifiable({..._pending}
+                    ..removeWhere((id, goal) => goal.matches(list)))),
           list: list == null || identical(list, this.list)
               ? this.list
               : _project(list, catalog),
@@ -94,6 +108,7 @@ class PackageState {
           bool fetching = false,
           String? failure}) =>
       PackageState(
+          pending: _pending,
           list: fetching ? list : _project(list, snapshot),
           loading: loading,
           notice: notice,
@@ -110,9 +125,59 @@ class PackageState {
   bool canChange(NasPackage item) =>
       !busy &&
       error == null &&
+      !_pending.containsKey(item.id) &&
       list?.control == true &&
       item.action != null &&
       identical(list?.find(item.id), item);
+}
+
+typedef CommunityState = ({
+  bool loading,
+  String? error,
+  List<CatalogEntry> entries
+});
+
+class CommunityBrowser extends Cubit<CommunityState> {
+  CommunityBrowser._(this.repository, this._expired, this._detach)
+      : super((loading: false, error: null, entries: const []));
+  final PackageRepository repository;
+  final void Function() _expired;
+  final void Function(CommunityBrowser) _detach;
+  bool _closing = false;
+
+  Future<void> load() async {
+    if (isClosed || _closing || state.loading) return;
+    emit((loading: true, error: null, entries: const []));
+    try {
+      final snapshot = await repository.readCommunity();
+      if (isClosed || _closing) return;
+      emit((
+        loading: false,
+        error: snapshot == null ? '当前 DSM 未提供兼容的套件目录' : null,
+        entries: List<CatalogEntry>.unmodifiable(snapshot?.entries
+                .where((e) => e.source == CatalogSource.community) ??
+            const <CatalogEntry>[])
+      ));
+    } catch (e) {
+      if (isClosed || _closing) return;
+      emit((
+        loading: false,
+        error: SynologyErrorHelper.message(e),
+        entries: const []
+      ));
+      if (SynologyErrorHelper.isSessionExpired(e)) _expired();
+    }
+  }
+
+  @override
+  Future<void> close() {
+    if (!_closing) {
+      _closing = true;
+      _detach(this);
+      repository.close();
+    }
+    return super.close();
+  }
 }
 
 class PackageRecord {
@@ -129,10 +194,16 @@ class PackageCubit extends Cubit<PackageState> {
   PackageCubit(this._repository, this._expired,
       {this.interval = const Duration(seconds: 1),
       this.onChanged,
+      ManagementOperationGuard? guard,
+      Set<PackageInstallAction>? enabledInstalls,
+      this.installBudget = const Duration(seconds: 45),
       SharedPreferences? prefs,
       String? server,
       String? user})
-      : _prefs = prefs,
+      : _guard = guard ?? ManagementOperationGuard(),
+        enabledInstalls =
+            Set.unmodifiable(enabledInstalls ?? _verifiedPackageInstalls),
+        _prefs = prefs,
         _key = 'packages.v1.${jsonEncode([server, user])}',
         super(const PackageState()) {
     final raw = prefs?.getString(_key);
@@ -227,10 +298,23 @@ class PackageCubit extends Cubit<PackageState> {
     }
   }
 
+  final ManagementOperationGuard _guard;
   final PackageRepository _repository;
+  Uint8List? cachedIcon(String path) => _repository.cachedIcon(path);
+  Future<Uint8List?>? loadIcon(String path) => _repository.loadIcon(path);
+  Uint8List? cachedInstalledThumb(NasPackage item) =>
+      _repository.cachedInstalledThumb(item);
+  Future<Uint8List?>? loadInstalledThumb(NasPackage item) =>
+      _repository.loadInstalledThumb(item);
+  Uint8List? cachedCatalogThumb(CatalogEntry entry) =>
+      _repository.cachedCatalogThumb(entry);
+  Future<Uint8List?>? loadCatalogThumb(CatalogEntry entry) =>
+      _repository.loadCatalogThumb(entry);
   final void Function() _expired;
   final void Function(String packageId)? onChanged;
-  final Duration interval;
+  final Duration interval, installBudget;
+  final Set<PackageInstallAction> enabledInstalls;
+  void _emitState(PackageState next) => emit(next);
 
   Future<void> load() async {
     if (isClosed || state.busy) return;
@@ -258,6 +342,12 @@ class PackageCubit extends Cubit<PackageState> {
     if (isClosed ||
         !state.canChange(selected) ||
         restart && selected.action != 'stop') {
+      return;
+    }
+    final managesDocker =
+        const {'ContainerManager', 'Docker'}.contains(selected.id);
+    if (managesDocker && !_guard.acquire()) {
+      emit(state._installed(list: state.list, notice: '容器操作进行中，请稍后再试'));
       return;
     }
     final action = restart ? 'restart' : selected.action!;
@@ -319,6 +409,7 @@ class PackageCubit extends Cubit<PackageState> {
     } catch (e) {
       _failed(e, submitted: submitted);
     } finally {
+      if (managesDocker) _guard.release();
       if (!isClosed) {
         // Restart may have stopped the service before the start preflight failed.
         if (submitted || stopped) onChanged?.call(selected.id);
@@ -335,8 +426,20 @@ class PackageCubit extends Cubit<PackageState> {
     }
   }
 
+  final _browsers = <CommunityBrowser>{};
+  CommunityBrowser communityBrowser() {
+    if (isClosed) throw StateError('Session closed');
+    final browser = CommunityBrowser._(
+        _repository.communityRepository(), _expired, _browsers.remove);
+    _browsers.add(browser);
+    return browser;
+  }
+
   @override
   Future<void> close() {
+    for (final browser in _browsers.toList()) {
+      unawaited(browser.close());
+    }
     _repository.close();
     return super.close();
   }

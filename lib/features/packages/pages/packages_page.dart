@@ -14,6 +14,7 @@ import '../../../shared/widgets/glass_dock.dart';
 import '../../management_navigation.dart';
 
 part 'catalog_tab.dart';
+part 'community_page.dart';
 part 'installed_tab.dart';
 part 'package_detail.dart';
 
@@ -234,6 +235,20 @@ class _PackagesPageState extends State<PackagesPage> {
                 title: FittedBox(
                     fit: BoxFit.scaleDown, child: Text(context.tr('套件中心'))),
                 actions: [
+                  if (index == 0)
+                    IconButton(
+                      tooltip: label('社区套件', 'Community packages'),
+                      icon: const Icon(CupertinoIcons.person_2),
+                      onPressed: () {
+                        if (cubit.isClosed) return;
+                        Navigator.of(context).push(MaterialPageRoute<void>(
+                            settings: const RouteSettings(
+                                name: '/packages/community'),
+                            builder: (_) => BlocProvider(
+                                create: (_) => cubit.communityBrowser()..load(),
+                                child: const _CommunityPage())));
+                      },
+                    ),
                   IconButton(
                       tooltip: context.tr(tab.searching ? '关闭' : '搜索'),
                       icon: Icon(tab.searching

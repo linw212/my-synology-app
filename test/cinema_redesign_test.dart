@@ -87,11 +87,18 @@ class _RedesignStation implements VideoStation {
             {'name': '示例导演'}
           ],
           'actor': [
+            {'name': 987654},
+            {
+              'name': ['不应显示']
+            },
             {'name': '示例演员', 'role': '主角'}
           ],
           'genre': [
+            null,
+            {'name': true},
             {'name': '科幻'},
-            {'name': '剧情'}
+            ' 剧情 ',
+            '科幻',
           ],
           if (kind == VideoKind.episode)
             'file': [
@@ -116,10 +123,11 @@ class _RedesignStation implements VideoStation {
           'season': 1,
           'episode': 1,
           'title': '第一回',
-          'tagline': '故事的开始',
+          'tagline': {'invalid': true},
+          'summary': '故事的开始',
           'additional': {
             'file': [
-              {'id': 91, 'duration': '42:10', 'resolutiony': 1080}
+              {'duration': '42:10', 'resolutiony': 1080}
             ]
           }
         },
@@ -347,8 +355,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('星际剧集'));
     await t.pumpAndSettle();
+    expect(find.textContaining('科幻 · 剧情 / 电视剧库'), findsOneWidget);
+    expect(find.textContaining('null'), findsNothing);
+    expect(find.textContaining('true'), findsNothing);
     await t.scrollUntilVisible(find.text('第 2 季'), 200,
         scrollable: find.byType(Scrollable).first);
+    expect(find.text('故事的开始'), findsOneWidget);
+    expect(find.text('1080p'), findsNothing);
     await t.tap(find.text('第 2 季'));
     await t.pumpAndSettle();
     expect(find.textContaining('第二季序幕'), findsOneWidget);
@@ -357,5 +370,7 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     expect(find.text('示例导演'), findsOneWidget);
     expect(find.text('示例演员'), findsOneWidget);
+    expect(find.text('987654'), findsNothing);
+    expect(find.textContaining('不应显示'), findsNothing);
   });
 }

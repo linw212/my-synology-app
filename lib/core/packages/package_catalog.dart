@@ -1,5 +1,7 @@
-import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package_icon.dart';
+export 'package_icon.dart' show packageIcon;
 
 enum UpdateEvidence { confirmed, newer, current, unknown }
 
@@ -16,17 +18,6 @@ UpdateEvidence assessUpdate({required bool dsmUpgrade, required bool? newer}) =>
 
 final packageIdentifier = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$');
 bool enabledFlag(Object? flag) => flag == true || flag == 'true' || flag == 1;
-Uint8List? packageIcon(Object? value) {
-  if (value is! String || value.length > 350000) return null;
-  final match =
-      RegExp(r'^data:image/(?:png|jpeg|webp);base64,').firstMatch(value);
-  if (match == null) return null;
-  try {
-    return base64Decode(value.substring(match.end));
-  } on FormatException {
-    return null;
-  }
-}
 
 bool? comparePackageVersion(String candidate, String installed) {
   // Compare the release first. The dash suffix is a DSM build number.
@@ -54,7 +45,19 @@ String packageText(Object? value) {
           .hasMatch(value)) {
     return '';
   }
-  return value.replaceAll(RegExp(r'<[^>]*>'), '').trim();
+  return value
+      .replaceAll(
+          RegExp(r'<(?:br\s*/?|/p|/li|/h[1-6])>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]*>'), '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
 }
 
 class CatalogEntry {
@@ -66,10 +69,13 @@ class CatalogEntry {
       this.description = '',
       this.sourceId = '',
       this.category = '',
+      this.categories = const [],
       this.releaseNotes = '',
       this.source = CatalogSource.unknown,
       this.releasedAt,
       this.icon,
+      this.iconPath,
+      this.thumbLink,
       this.dependencies = const []});
   final String id,
       name,
@@ -79,9 +85,12 @@ class CatalogEntry {
       sourceId,
       category,
       releaseNotes;
+  final List<String> categories;
   final CatalogSource source;
   final DateTime? releasedAt;
   final Uint8List? icon;
+  final String? iconPath;
+  final String? thumbLink;
   final List<String> dependencies;
 
   bool matches(String query) => [id, name, publisher]
@@ -106,36 +115,93 @@ class CatalogEntry {
     String text(String key) => packageText(field(key));
     final deps = field('deppkgs');
     final sourceId = text('source_id');
-    // Source IDs distinguish channels. They do not prove ownership.
+    final image = parsePackageIcon(field);
+    final rawName = text('dname');
+    final name = rawName.isNotEmpty
+        ? rawName
+        : text('name').isNotEmpty
+            ? text('name')
+            : id;
+    final rawDesc = text('desc');
+    final description = rawDesc.isNotEmpty ? rawDesc : text('description');
+    final rawNotes = text('release_notes');
+    final releaseNotes = rawNotes.isNotEmpty ? rawNotes : text('changelog');
+    final source = switch (text('source').toLowerCase()) {
+      'syno' => CatalogSource.official,
+      'others' => CatalogSource.community,
+      _ => CatalogSource.unknown,
+    };
+    final resolvedCategories = <String>[];
+    void addCategory(String key) {
+      final cleaned = packageText(key);
+      if (cleaned.isEmpty) return;
+      final label = categories[cleaned] ?? cleaned;
+      if (label.isNotEmpty && !resolvedCategories.contains(label)) {
+        resolvedCategories.add(label);
+      }
+    }
+
+    final rawCategory = field('category');
+    if (rawCategory is List) {
+      for (final item in rawCategory) {
+        if (item is String) addCategory(item);
+      }
+    } else {
+      final byId = text('category_id');
+      if (byId.isNotEmpty) {
+        addCategory(byId);
+      } else {
+        addCategory(text('category'));
+      }
+    }
+    final Iterable<Object?> depEntries = deps is Map
+        ? deps.keys
+        : deps is List
+            ? deps
+            : deps is String
+                ? deps.split(RegExp(r'[:;,\s]+'))
+                : const [];
+    final depNames = <String>{};
+    for (final dep in depEntries) {
+      final rawDep = dep is Map ? dep['id'] ?? dep['name'] : dep;
+      if (rawDep is! String) continue;
+      final depId = rawDep.trim().replaceFirst(RegExp(r'[<>=!].*$'), '').trim();
+      if (packageIdentifier.hasMatch(depId)) depNames.add(depId);
+    }
+    // Source IDs distinguish channels.
     return CatalogEntry(
         id: id,
-        name: text('name').isEmpty ? id : text('name'),
+        name: name,
         version: text('version'),
         publisher: text('maintainer').isEmpty
             ? text('distributor')
             : text('maintainer'),
         sourceId: packageIdentifier.hasMatch(sourceId) ? sourceId : '',
-        category: categories[text('category_id')] ??
-            categories[text('category')] ??
-            text('category'),
+        category: resolvedCategories.isNotEmpty ? resolvedCategories.first : '',
+        categories: List.unmodifiable(resolvedCategories),
+        source: source,
         releasedAt: _date(text('release_date')),
-        releaseNotes: text('release_notes'),
-        description: text('description'),
-        icon: packageIcon(field('icon')),
-        dependencies: List.unmodifiable([
-          if (deps is List)
-            for (final dep in deps)
-              if ((dep is Map ? dep['id'] : dep) case final String name
-                  when packageIdentifier.hasMatch(name))
-                name
-        ]));
+        releaseNotes: releaseNotes,
+        description: description,
+        icon: image.bytes,
+        iconPath: image.path,
+        thumbLink: parsePackageThumbLink(field),
+        dependencies: List.unmodifiable(depNames));
   }
 }
 
 class CatalogSnapshot {
-  const CatalogSnapshot({required this.entries, this.complete = false});
+  CatalogSnapshot({required List<CatalogEntry> entries, this.complete = false})
+      : entries = List.unmodifiable(entries) {
+    for (final entry in this.entries) {
+      final id = entry.id;
+      // A third occurrence must not make an ambiguous ID unique again.
+      _byId[id] = _byId.containsKey(id) ? null : entry;
+    }
+  }
   final List<CatalogEntry> entries;
   final bool complete;
+  final _byId = <String, CatalogEntry?>{};
 
   factory CatalogSnapshot.parse(Object? data) {
     if (data is! Map || data['packages'] is! List) {
@@ -145,7 +211,9 @@ class CatalogSnapshot {
     final groups = data['categories'];
     if (groups is List) {
       for (final group in groups.whereType<Map>()) {
-        final id = packageText(group['id']), name = packageText(group['name']);
+        final id = packageText(group['id']);
+        final dname = packageText(group['dname']);
+        final name = dname.isNotEmpty ? dname : packageText(group['name']);
         if (id.isNotEmpty && name.isNotEmpty) categories[id] = name;
       }
     }
@@ -178,27 +246,18 @@ class CatalogSnapshot {
       throw const FormatException();
     }
     return CatalogSnapshot(
-        entries: List.unmodifiable(entries),
-        complete: data['complete'] == true && invalid == 0);
+        entries: entries, complete: data['complete'] == true && invalid == 0);
   }
 
-  List<CatalogEntry> get latest =>
+  late final List<CatalogEntry> latest = List.unmodifiable(
       entries.where((e) => e.releasedAt != null).toList()
-        ..sort((a, b) => b.releasedAt!.compareTo(a.releasedAt!));
+        ..sort((a, b) => b.releasedAt!.compareTo(a.releasedAt!)));
 
-  CatalogEntry? find(String id) =>
-      entries.where((e) => e.id == id).singleOrNull;
+  CatalogEntry? find(String id) => _byId[id];
 
-  Map<String, String> get versions {
-    final result = <String, String>{};
-    final seen = <String>{};
-    for (final entry in entries) {
-      if (!seen.add(entry.id)) {
-        result.remove(entry.id);
-      } else if (entry.version.isNotEmpty) {
-        result[entry.id] = entry.version;
-      }
-    }
-    return result;
-  }
+  Map<String, String> get versions => {
+        for (final row in _byId.entries)
+          if (row.value case final entry? when entry.version.isNotEmpty)
+            row.key: entry.version,
+      };
 }

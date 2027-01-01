@@ -8,7 +8,8 @@ String _episodeLabel(VideoRow row) => [
 
 class _StationDetails extends StatefulWidget {
   const _StationDetails(this.c, this.lib, this.kind, this.item, this.children,
-      this.choose, this.selectedSeason, this.selectSeason);
+      this.choose, this.selectedSeason, this.selectSeason,
+      {super.key});
   final int? selectedSeason;
   final ValueChanged<int?> selectSeason;
   final CinemaCubit c;
@@ -22,8 +23,41 @@ class _StationDetails extends StatefulWidget {
 }
 
 class _StationDetailsState extends State<_StationDetails> {
-  late final seasons =
-      widget.children.map((r) => int.tryParse('${r['season']}')).toSet();
+  late final metadata = stationMetadata(widget.item);
+  late final bySeason = _groupSeasons();
+  late final _episodesById = _indexEpisodes();
+
+  Map<String, VideoRow> _indexEpisodes() {
+    final map = <String, VideoRow>{};
+    for (final episode in widget.children) {
+      map.putIfAbsent('${episode['id']}', () => episode);
+    }
+    return map;
+  }
+
+  late final _extractFrame = _frameExtractor();
+  Iterable<int?> get seasons => bySeason.keys;
+  final _previewFiles = Map<VideoRow, VideoRow?>.identity();
+
+  Map<int?, List<VideoRow>> _groupSeasons() {
+    final groups = <int?, List<VideoRow>>{};
+    if (widget.kind == VideoKind.show) {
+      for (final episode in widget.children) {
+        final number = int.tryParse('${episode['season']}');
+        (groups[number] ??= []).add(episode);
+      }
+    }
+    return groups;
+  }
+
+  // File summaries are optional. Playback still fetches and validates details.
+  VideoRow? _previewFile(VideoRow row) => _previewFiles.putIfAbsent(row, () {
+        try {
+          return VideoStation.files(row).firstOrNull;
+        } on VideoStationError {
+          return null;
+        }
+      });
   late final posterFuture = widget.kind == VideoKind.episode
       ? null
       : widget.c.stationCover(widget.lib, widget.item);
@@ -38,19 +72,19 @@ class _StationDetailsState extends State<_StationDetails> {
 
   VideoRow? get lastEpisode {
     final previous = this.previous;
-    return widget.children
-        .where((r) =>
-            previous != null &&
-            r['id'].toString() == previous.row['id'].toString())
-        .firstOrNull;
+    return previous == null ? null : _episodesById['${previous.row['id']}'];
   }
 
-  late int? season =
-      widget.selectedSeason != null && seasons.contains(widget.selectedSeason)
-          ? widget.selectedSeason
-          : lastEpisode == null
-              ? seasons.firstOrNull
-              : int.tryParse('${lastEpisode!['season']}');
+  late int? season = _initialSeason();
+  int? _initialSeason() {
+    final selected = widget.selectedSeason;
+    if (selected != null && bySeason.containsKey(selected)) return selected;
+    final recent = lastEpisode;
+    return recent == null
+        ? seasons.firstOrNull
+        : int.tryParse('${recent['season']}');
+  }
+
   final scroll = ScrollController();
 
   Future<Uint8List> Function()? _frameExtractor() {
@@ -61,8 +95,7 @@ class _StationDetailsState extends State<_StationDetails> {
       VideoRow? firstEp;
       VideoRow? firstFile;
       for (final ep in widget.children) {
-        final f =
-            VideoStation.files(ep).where((r) => r['id'] is int).firstOrNull;
+        final f = _previewFile(ep);
         if (f != null) {
           firstEp = ep;
           firstFile = f;
@@ -74,9 +107,7 @@ class _StationDetailsState extends State<_StationDetails> {
       targetId = firstEp['id'];
       fileId = firstFile['id'];
     } else {
-      final firstFile = VideoStation.files(widget.item)
-          .where((r) => r['id'] is int)
-          .firstOrNull;
+      final firstFile = widget.children.firstOrNull;
       if (firstFile == null) return null;
       targetKind = widget.kind;
       targetId = widget.item['id'];
@@ -133,9 +164,7 @@ class _StationDetailsState extends State<_StationDetails> {
     final isEpisode = widget.kind == VideoKind.episode;
     final title = isEpisode ? _episodeLabel(item) : profile.title;
     final year = profile.year;
-    final rating = _stationRating(item);
-    final genres = _stationGenres(item);
-    final credits = _stationCredits(item);
+    final (:rating, :genres, :credits) = metadata;
     final firstFile =
         !series && widget.children.isNotEmpty ? widget.children.first : null;
     final durationMs =
@@ -172,37 +201,33 @@ class _StationDetailsState extends State<_StationDetails> {
         '${firstFile['audio_codec']}'.toUpperCase(),
     ];
 
-    final seasonRows = series
-        ? widget.children
-            .where((r) => int.tryParse('${r['season']}') == season)
-            .toList()
-        : const <VideoRow>[];
+    final seasonRows = bySeason[season] ?? const <VideoRow>[];
 
-    final epCards = [
-      for (final row in seasonRows)
-        _EpisodeCardData(
-          title: _episodeLabel(row),
-          subtitle: row['tagline']?.toString().trim() ??
-              row['summary']?.toString().trim() ??
-              '',
-          duration: _formatDurationLabel(
-            context,
-            parseVideoDurationMs(
-              VideoStation.files(row).firstOrNull?['duration'],
-            ),
-          ),
-          badge: switch (VideoStation.files(row).firstOrNull?['resolutiony']) {
-            final Object r when (int.tryParse('$r') ?? 0) >= 2100 => '4K',
-            final Object r => '${r}p',
-            null => '',
-          },
-          onTap: () {
-            if (ModalRoute.of(context)?.isCurrent == true) {
-              widget.choose(row);
-            }
-          },
-        ),
-    ];
+    final epCards = seasonRows.map((row) {
+      final file = _previewFile(row);
+      final resolution = int.tryParse('${file?['resolutiony']}') ?? 0;
+      return _EpisodeCardData(
+        title: _episodeLabel(row),
+        subtitle: [row['tagline'], row['summary']]
+                .whereType<String>()
+                .map((value) => value.trim())
+                .where((value) => value.isNotEmpty)
+                .firstOrNull ??
+            '',
+        duration: _formatDurationLabel(
+            context, parseVideoDurationMs(file?['duration'])),
+        badge: switch (resolution) {
+          >= 2100 => '4K',
+          > 0 => '${resolution}p',
+          _ => '',
+        },
+        onTap: () {
+          if (ModalRoute.of(context)?.isCurrent == true) {
+            widget.choose(row);
+          }
+        },
+      );
+    }).toList();
 
     String primaryLabel;
     VoidCallback? onPrimary;
@@ -307,7 +332,7 @@ class _StationDetailsState extends State<_StationDetails> {
                       VideoKind.show => OnlineMediaKind.tv,
                       _ => null,
                     },
-                    extractFrame: _frameExtractor(),
+                    extractFrame: _extractFrame,
                   ),
                 ),
               ],

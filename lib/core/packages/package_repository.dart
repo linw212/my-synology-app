@@ -4,7 +4,10 @@ import 'package:dio/dio.dart';
 import '../api/nas_connection.dart';
 import '../api/management_capabilities.dart';
 import 'package_catalog.dart';
+import 'package_icon.dart';
 import '../utils/session_error_helper.dart';
+
+part 'package_installation.dart';
 
 enum PackageStatus {
   running('运行中'),
@@ -24,6 +27,7 @@ class NasPackage {
   bool get hasUpdate => dsmUpgrade || updateVersion.isNotEmpty;
   final List<String> dependencies;
   final Uint8List? icon;
+  final String? iconPath;
   final PackageStatus status;
   final bool startable;
   const NasPackage._(
@@ -37,6 +41,7 @@ class NasPackage {
       this.location,
       this.dependencies,
       this.icon,
+      this.iconPath,
       this.updateVersion,
       this.dsmUpgrade,
       this.offeredVersion,
@@ -62,21 +67,42 @@ class NasPackage {
     final installed = field('installed_info');
     Object? info(String key) =>
         field(key) ?? (installed is Map ? installed[key] : null);
-    final location =
-        clean(info('install_path') ?? info('install_volume') ?? info('volume'));
+    final location = clean(info('install_path') ??
+        info('install_volume') ??
+        info('volume') ??
+        info('path'));
     final deps = info('install_dep_packages') ?? info('dependent_packages');
     final names = <String>{};
-    for (final dep
-        in deps is List ? deps : clean(deps).split(RegExp(r'[:;,\s]+'))) {
-      final name = clean(dep is Map ? dep['id'] ?? dep['name'] : dep);
+    final Iterable<Object?> depEntries = deps is Map
+        ? deps.keys
+        : deps is List
+            ? deps
+            : clean(deps).split(RegExp(r'[:;,\s]+'));
+    for (final dep in depEntries) {
+      final rawName = clean(dep is Map ? dep['id'] ?? dep['name'] : dep);
+      final name = rawName.replaceFirst(RegExp(r'[<>=!].*$'), '').trim();
       if (packageIdentifier.hasMatch(name)) names.add(name);
     }
     final ops = field('available_operation');
+    final upgradeMap =
+        ops is Map && ops['upgrade'] is Map ? ops['upgrade'] as Map : null;
     final available = enabledFlag(field('has_update')) ||
+        upgradeMap != null ||
         (ops is Map && enabledFlag(ops['upgrade'])) ||
         (ops is List && ops.contains('upgrade')) ||
         ops == 'upgrade';
-    final offered = text('update_version');
+    final offered = text('update_version').isNotEmpty
+        ? text('update_version')
+        : clean(upgradeMap?['version']);
+    final directNotes = packageText(field('release_notes'));
+    final changelogNotes =
+        directNotes.isNotEmpty ? directNotes : packageText(field('changelog'));
+    final releaseNotes = changelogNotes.isNotEmpty
+        ? changelogNotes
+        : upgradeMap != null
+            ? packageText(
+                upgradeMap['changelog'] ?? upgradeMap['release_notes'])
+            : '';
     final version = text('version');
     final newer = comparePackageVersion(offered, version) == true
         ? offered
@@ -107,6 +133,7 @@ class NasPackage {
         controls.every(
             (value) => enabledFlag(value) || value == 'yes' || value == '1') &&
         (status != PackageStatus.running || stop == null || enabledFlag(stop));
+    final image = parsePackageIcon(field);
     return NasPackage._(
         id,
         text('name').isEmpty ? id : text('name'),
@@ -117,12 +144,13 @@ class NasPackage {
         canControl,
         location,
         List.unmodifiable(names),
-        packageIcon(field('icon')),
+        image.bytes,
+        image.path,
         newer,
         available,
         offered,
         text('source_id'),
-        packageText(field('release_notes')));
+        releaseNotes);
   }
 
   // Keep the legacy list projection aligned with independent catalog refreshes.
@@ -139,6 +167,7 @@ class NasPackage {
           location,
           dependencies,
           icon,
+          iconPath,
           value,
           dsmUpgrade,
           offeredVersion,
@@ -162,9 +191,17 @@ class PackageList {
   final List<NasPackage> items;
   final bool control;
   final bool complete;
-  const PackageList(this.items, this.control, {this.complete = true});
-  NasPackage? find(String id) =>
-      items.where((item) => item.id == id).firstOrNull;
+  final Map<String, NasPackage> _byId;
+  PackageList(Iterable<NasPackage> items, this.control, {this.complete = true})
+      : items = List.unmodifiable(items),
+        _byId = {} {
+    for (final item in this.items) {
+      _byId.putIfAbsent(item.id, () => item);
+    }
+  }
+  PackageList._indexed(this.items, this.control, this.complete, this._byId);
+
+  NasPackage? find(String id) => _byId[id];
 }
 
 class PackageRepository {
@@ -174,12 +211,33 @@ class PackageRepository {
   final _cancel = CancelToken();
   static const _list = 'SYNO.Core.Package';
   static const _control = 'SYNO.Core.Package.Control';
+  static const _thumb = 'SYNO.Core.Package.Thumb';
+  static const _thumbServer = 'SYNO.Core.Package.Thumb.Server';
   static const unavailable = '当前 DSM 未提供兼容的套件管理接口';
   int? _version;
+  ({int version, bool json})? _thumbCap, _thumbServerCap;
   bool _canControl = false, _jsonId = false;
   PackageList? _snapshot;
 
-  void close() => _cancel.cancel();
+  late final _icons = PackageIconCache(_dio, _server, _cancel, sid: _sid);
+  Uint8List? cachedIcon(String path) => _icons.peek(path);
+  Future<Uint8List?>? loadIcon(String path) => _icons.load(path);
+  Uint8List? cachedInstalledThumb(NasPackage item) =>
+      _icons.peekInstalledThumb(item.id, item.version);
+  Future<Uint8List?>? loadInstalledThumb(NasPackage item) =>
+      _icons.loadInstalledThumb(item.id, item.version, _thumbCap);
+  Uint8List? cachedCatalogThumb(CatalogEntry entry) => entry.thumbLink == null
+      ? null
+      : _icons.peekCatalogThumb(entry.id, entry.version, entry.thumbLink!);
+  Future<Uint8List?>? loadCatalogThumb(CatalogEntry entry) =>
+      entry.thumbLink == null
+          ? null
+          : _icons.loadCatalogThumb(
+              entry.id, entry.version, entry.thumbLink!, _thumbServerCap);
+  void close() {
+    _cancel.cancel();
+    _icons.clear();
+  }
 
   Object? _data(dynamic body) {
     if (body is! Map) throw const FormatException();
@@ -199,7 +257,7 @@ class PackageRepository {
           'api': 'SYNO.API.Info',
           'version': 1,
           'method': 'query',
-          'query': '$_list,$_control'
+          'query': '$_list,$_control,$_thumb,$_thumbServer'
         },
         options: Options(followRedirects: false),
         cancelToken: _cancel);
@@ -210,6 +268,8 @@ class PackageRepository {
     final control = managementCapability(info[_control], const {1});
     _canControl = control != null;
     _jsonId = control?.json ?? false;
+    _thumbCap = managementCapability(info[_thumb], const {1});
+    _thumbServerCap = managementCapability(info[_thumbServer], const {1});
   }
 
   Future<Object?> _post(Map<String, String> fields) async {
@@ -226,18 +286,28 @@ class PackageRepository {
   Future<Map<String, String>?> catalog() async =>
       (await readCatalog())?.versions;
 
-  Future<CatalogSnapshot?> readCatalog() async {
+  PackageRepository communityRepository() =>
+      PackageRepository(_dio, _server, _sid);
+
+  Future<CatalogSnapshot?> readCatalog() => _catalog(false);
+  Future<CatalogSnapshot?> readCommunity() => _catalog(true);
+
+  Future<CatalogSnapshot?> _catalog(bool community) async {
+    _icons.clearFailures();
     const name = 'SYNO.Core.Package.Server';
     final response = await _dio.get('$_server/webapi/query.cgi',
         queryParameters: {
           'api': 'SYNO.API.Info',
           'version': 1,
           'method': 'query',
-          'query': name
+          'query': '$name,$_thumbServer'
         },
         options: Options(followRedirects: false),
         cancelToken: _cancel);
     final info = _data(response.data);
+    _thumbServerCap = managementCapability(
+            info is Map ? info[_thumbServer] : null, const {1}) ??
+        _thumbServerCap;
     final version =
         managementCapability(info is Map ? info[name] : null, const {1, 2})
             ?.version;
@@ -247,7 +317,7 @@ class PackageRepository {
       'method': 'list',
       'version': '$version',
       'blforcereload': 'false',
-      'blloadothers': 'false'
+      'blloadothers': '$community'
     });
     return CatalogSnapshot.parse(data);
   }
@@ -255,8 +325,9 @@ class PackageRepository {
   Future<PackageList> list(
       {bool discover = false, Map<String, String>? catalog}) async {
     _snapshot = null;
+    if (discover) _icons.clearFailures();
     if (discover || _version == null) await _discover();
-    Future<Object?> fetch(bool extended) => _post({
+    Future<Object?> fetch({bool extended = true}) => _post({
           'api': _list,
           'version': '$_version',
           'method': 'list',
@@ -271,15 +342,20 @@ class PackageRepository {
               'installed_info',
               'dependent_packages',
               'available_operation'
-            ]
+            ],
           ])
         });
     Object? data;
+    var extended = true;
     try {
-      data = await fetch(true);
+      data = await fetch();
     } catch (e) {
-      if (SynologyErrorHelper.parseErrorCode(e) != 101) rethrow;
-      data = await fetch(false);
+      if (!const {101, 120}.contains(SynologyErrorHelper.parseErrorCode(e))) {
+        rethrow;
+      }
+      // Basic fields can omit installed_info.ctl_stop restrictions.
+      extended = false;
+      data = await fetch(extended: false);
     }
     if (data is! Map || data['packages'] is! List) {
       throw const FormatException();
@@ -301,13 +377,13 @@ class PackageRepository {
         data['complete'] != false &&
         data['has_more'] != true &&
         (data['total'] == null || data['total'] == items.length);
-    return _snapshot =
-        PackageList(List.unmodifiable(items), _canControl, complete: complete);
+    return _snapshot = PackageList._indexed(
+        List.unmodifiable(items), _canControl && extended, complete, byId);
   }
 
   Future<void> control(NasPackage target) async {
     final method = target.action;
-    if (!_canControl ||
+    if (_snapshot?.control != true ||
         method == null ||
         !identical(_snapshot?.find(target.id), target)) {
       throw const NasNotice('套件状态已变化，请重新查看');

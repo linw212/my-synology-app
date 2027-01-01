@@ -6,7 +6,15 @@ import '../../../app/l10n.dart';
 import '../../../core/docker/docker_cubit.dart';
 import '../../../shared/widgets/glass.dart';
 
+import '../../../core/docker/docker_repository.dart';
+
+part 'docker_reads.dart';
+part 'images_page.dart';
+part 'networks_page.dart';
+part 'events_page.dart';
+part 'registry_page.dart';
 part 'containers_page.dart';
+part 'container_detail.dart';
 part 'projects_page.dart';
 part 'docker_settings.dart';
 part 'docker_overview.dart';
@@ -84,6 +92,7 @@ class _DockerPageState extends State<DockerPage> with WidgetsBindingObserver {
             ? context.textFor('容器', 'Containers')
             : 'Compose';
     final status = containers ? state.containersStatus : state.projectsStatus;
+    final canRead = _canReadLists(state);
     return PopScope(
         canPop: home,
         onPopInvokedWithResult: (popped, _) {
@@ -93,6 +102,18 @@ class _DockerPageState extends State<DockerPage> with WidgetsBindingObserver {
             appBar: GlassBar(
                 title: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
                 actions: [
+                  if (home)
+                    IconButton(
+                        tooltip: context.textFor('镜像列表', 'Images'),
+                        icon: const Icon(CupertinoIcons.layers),
+                        onPressed:
+                            canRead ? () => openDockerImages(context) : null),
+                  if (home)
+                    IconButton(
+                        tooltip: context.textFor('网络列表', 'Networks'),
+                        icon: const Icon(Icons.hub_outlined),
+                        onPressed:
+                            canRead ? () => _openNetworks(context) : null),
                   if (!home)
                     IconButton(
                         icon: Icon(searching
@@ -173,6 +194,12 @@ class _DockerPageState extends State<DockerPage> with WidgetsBindingObserver {
                         ]))))));
   }
 }
+
+bool _canReadLists(DockerState state) =>
+    state.service != DockerService.missing &&
+    state.service != DockerService.stopped &&
+    (state.containersStatus == DockerStatus.ready ||
+        state.projectsStatus == DockerStatus.ready);
 
 bool _readable(DockerStatus status) =>
     status == DockerStatus.ready || status == DockerStatus.stale;

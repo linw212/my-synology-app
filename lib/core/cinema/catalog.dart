@@ -3,6 +3,55 @@ import 'video_station.dart';
 
 enum VideoAccess { idle, loading, unavailable, denied, failed, ready }
 
+typedef StationMetadata = ({
+  String? rating,
+  List<String> genres,
+  List<({String name, String role})> credits,
+});
+
+/// DSM can return a string or a named object for each person or genre.
+StationMetadata stationMetadata(VideoRow row) {
+  final extra = row['additional'];
+  Object? field(String key) => (extra is Map ? extra[key] : null) ?? row[key];
+  String text(Object? value) => value is String ? value.trim() : '';
+  String nameOf(Object? entry) => text(entry is Map ? entry['name'] : entry);
+
+  final credits = <({String name, String role})>[];
+  void addCredits(String key, String fallback) {
+    final entries = field(key);
+    if (entries is! List) return;
+    for (final entry in entries) {
+      if (credits.length >= 12) break;
+      final name = nameOf(entry);
+      if (name.isEmpty) continue;
+      final role = entry is Map ? text(entry['role']) : '';
+      credits.add((name: name, role: role.isEmpty ? fallback : role));
+    }
+  }
+
+  addCredits('director', '导演');
+  addCredits('actor', '演员');
+
+  final genres = <String>{};
+  final values = field('genre');
+  if (values is List) {
+    for (final entry in values) {
+      final name = nameOf(entry);
+      if (name.isNotEmpty) genres.add(name);
+      if (genres.length == 5) break;
+    }
+  }
+  final raw = row['rating'];
+  final rating = raw is num ? raw.toDouble() : double.tryParse(text(raw));
+  return (
+    rating: rating != null && rating > 0 && rating <= 10
+        ? rating.toStringAsFixed(1)
+        : null,
+    genres: List<String>.unmodifiable(genres),
+    credits: List<({String name, String role})>.unmodifiable(credits),
+  );
+}
+
 int? videoYear(Object? raw) {
   final s = raw?.toString().trim() ?? '';
   if (RegExp(r'^[1-9]\d{3}$').hasMatch(s)) return int.parse(s);

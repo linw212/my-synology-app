@@ -117,9 +117,11 @@ flutter test --no-pub test/docker_page_test.dart test/home_layout_test.dart test
 
 ## P3 · 按证据放开详情与操作
 
-- [ ] **详情与日志单独验收。** 新增 `lib/features/docker/pages/container_detail.dart` 及 `test/docker_detail_test.dart`。在仓库按需读取摘要、端口和日志。先测慢请求取消、50 行分页去重、敏感内容过滤及权限中途回收。无法保证安全显示时维持 DSM 指引。镜像列表独立为 `lib/features/docker/pages/images_page.dart`，验证标签缺失、无权及镜像列表为空。
-- [ ] **操作互斥。** 新增 `lib/core/api/management_operation_guard.dart` 和 `test/core/docker_control_test.dart`。由登录作用域向两端 Cubit 注入同一互斥对象，覆盖预检、提交、回读和释放。先测套件停止期间禁止容器操作，反向亦然。提交后未知仍保留目标待确认状态。
-- [ ] **容器控制。** 在 DockerRepository 和 DockerCubit 中实现受控单次提交。使用隔离容器测试 ID 或名称变化、重建、重复点按、超时和重启时间不变。确认状态后才提示成功。实测缺任一项时关闭对应动作。执行 `flutter test --no-pub test/core/docker_control_test.dart test/docker_detail_test.dart test/core/package_test.dart`。
+2026-12-31 · [P3 收口与 P4 受控能力记录](2026-12-31-p3-p4-next-stage.md)。独立镜像页、脱敏容器配置读取、删除确认、Compose 项目启停与套件安装/更新均已完成模拟实现与测试，写操作开关全部默认关闭，隔离环境与真实 DSM 实测仍待完成。
+
+- [x] **详情与日志单独验收（模拟）。** 已完成 `container_detail.dart`（含 `Container.get` 脱敏摘要）、`images_page.dart`、`docker_reads.dart` 与 `test/docker_detail_test.dart`。真实 DSM 字段与权限仍待实机验收。
+- [x] **操作互斥。** 新增 `lib/core/api/management_operation_guard.dart` 和 `test/core/docker_control_test.dart`。由登录作用域向两端 Cubit 注入同一互斥对象，覆盖预检、提交、回读和释放。先测套件停止期间禁止容器操作，反向亦然。提交后未知仍保留目标待确认状态。
+- [ ] **容器控制。** 在 DockerRepository 和 DockerCubit 中实现受控单次提交（含启停、重启、删除与 Compose 项目启停，均默认关闭）。仍须在隔离容器完成真实环境核验后才可开启对应编译开关。
 
 ## P4 · 两项独立技术验证
 

@@ -54,6 +54,8 @@ class SettingsPage extends StatelessWidget {
                   onTap: (context) => openCinema(context, manage: true)),
               _MenuItemData(CupertinoIcons.cube_box_fill, context.tr('套件中心'),
                   description: context.tr('套件目录与运行状态'), onTap: openPackages),
+              _MenuItemData(Icons.sticky_note_2_rounded, context.tr('便签'),
+                  description: context.tr('记事本、便签与待办'), onTap: openNotes),
               _MenuItemData(Icons.layers_rounded, 'Docker',
                   description: context.tr('容器、项目与资源用量'), onTap: openDocker),
               _MenuItemData(CupertinoIcons.wifi, context.tr('网络设置'),

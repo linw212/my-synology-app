@@ -21,13 +21,18 @@ extension _Catalog on _PackagesPageState {
           : const SizedBox.shrink();
     }
     final query = tabs[0].query.text;
-    String group(CatalogEntry e) => e.category.isEmpty ? ' ' : e.category;
-    final groups = {for (final e in snapshot.entries) group(e)};
+    List<String> groupsOf(CatalogEntry e) => e.categories.isNotEmpty
+        ? e.categories
+        : e.category.isNotEmpty
+            ? [e.category]
+            : const [' '];
+    final groups = {for (final e in snapshot.entries) ...groupsOf(e)};
     final active = groups.contains(category) ? category : '';
     final home = active.isEmpty && query.isEmpty;
     final matches = snapshot.entries
-        .where(
-            (e) => (active.isEmpty || group(e) == active) && e.matches(query))
+        .where((e) =>
+            (active.isEmpty || groupsOf(e).contains(active)) &&
+            e.matches(query))
         .toList();
     Widget row(CatalogEntry e) => Builder(builder: (_) {
           final item = s.list?.find(e.id);
@@ -48,7 +53,7 @@ extension _Catalog on _PackagesPageState {
     final small = targets
         .where((p) =>
             !primary.contains(p) &&
-            ['SynologyPhotos', 'AudioStation', 'DownloadStation']
+            ['SynologyPhotos', 'AudioStation', 'DownloadStation', 'NoteStation']
                 .contains(p.id))
         .take(2);
     return Column(children: [
@@ -116,17 +121,9 @@ extension _Catalog on _PackagesPageState {
                       : null,
                   padding: EdgeInsets.all(main ? 18 : 10),
                   child: Row(children: [
-                    if (main) ...[
-                      if (['ContainerManager', 'Docker'].contains(p.id))
-                        const Icon(Icons.view_in_ar_rounded,
-                            color: Colors.white, size: 58)
-                      else
-                        _PackageIcon(p.id, p.icon),
-                      const SizedBox(width: 14)
-                    ] else ...[
-                      _PackageIcon(p.id, p.icon),
-                      const SizedBox(width: 6)
-                    ],
+                    packageIconFor(p.id, p, cubit.state.entryFor(p),
+                        size: main ? 58 : 44),
+                    SizedBox(width: main ? 14 : 6),
                     Expanded(
                         child: Text(p.name,
                             maxLines: 2,

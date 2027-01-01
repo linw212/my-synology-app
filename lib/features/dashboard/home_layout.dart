@@ -18,6 +18,7 @@ const quickApps = {
   'settings': (CupertinoIcons.gear_solid, Color(0xff607392)),
   'photos': (CupertinoIcons.photo_fill, Color(0xffec8143)),
   'cinema': (Icons.movie, Color(0xff6652cf)),
+  'notes': (Icons.sticky_note_2_rounded, Color(0xffe59a16)),
   'music': (Icons.music_note, Color(0xffdc4673)),
   'performance': (CupertinoIcons.gauge, Color(0xff118b99)),
 };
@@ -30,6 +31,7 @@ String appLabel(BuildContext context, String id) => switch (id) {
       'performance' => context.tr('系统监控'),
       'photos' => context.english ? 'Photos' : '图库',
       'cinema' => context.english ? 'Cinema' : '影视',
+      'notes' => context.tr('便签'),
       'music' => context.english ? 'Music' : '音乐',
       _ => context.english ? 'Home' : '首页',
     };

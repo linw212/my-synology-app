@@ -125,6 +125,7 @@ class AccountDrawer extends StatelessWidget {
                             entry(
                                 CupertinoIcons.cube_box, '套件中心', openPackages),
                             entry(Icons.layers_rounded, 'Docker', openDocker),
+                            entry(Icons.sticky_note_2_rounded, '便签', openNotes),
                             entry(CupertinoIcons.film, '影视库管理',
                                 (ctx) => openCinema(ctx, manage: true)),
                             entry(CupertinoIcons.info_circle, '关于',

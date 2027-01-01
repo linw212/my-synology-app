@@ -245,7 +245,8 @@ void main() {
       await settle();
       expect(find.text('暂无照片'), findsOneWidget);
       checkTheme('暂无照片');
-      await tap('首页');
+      await tester.tap(find.byType(BackButton));
+      await settle();
       await tap('下载管理');
       await tap('失败');
       expect(find.text('failed.zip'), findsOneWidget);

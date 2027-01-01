@@ -14,7 +14,16 @@ import '../../../core/utils/session_error_helper.dart';
 
 class PhotoFolders extends StatefulWidget {
   final bool shared;
-  const PhotoFolders({super.key, required this.shared});
+  final ValueChanged<bool>? onSharedChanged;
+  final VoidCallback? onExit;
+  final double bottomPadding;
+  const PhotoFolders({
+    super.key,
+    required this.shared,
+    this.onSharedChanged,
+    this.onExit,
+    this.bottomPadding = 28,
+  });
   @override
   State<PhotoFolders> createState() => PhotoFoldersState();
 }
@@ -97,112 +106,146 @@ class PhotoFoldersState extends State<PhotoFolders> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        ListTile(
-          leading: trail.length <= 1
-              ? null
-              : IconButton(
-                  onPressed: goUp,
-                  icon: const Icon(CupertinoIcons.chevron_back)),
-          title: Text(
-              trail.isEmpty
-                  ? context.tr(widget.shared ? '共享空间' : '个人空间')
-                  : trail.last.$2,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
-          trailing: IconButton(
-              tooltip: context.tr('刷新'),
-              onPressed: busy ? null : _load,
-              icon: const Icon(CupertinoIcons.arrow_clockwise)),
-        ),
-        if (busy) const LinearProgressIndicator(),
-        Expanded(
-            child: CustomScrollView(slivers: [
-          if (error != null)
-            SliverToBoxAdapter(
-                child: NasProblem(
-                    message: error!,
-                    retry: () {
-                      if (trail.length <= 1) trail.clear();
-                      _load();
-                    })),
-          if (folders.isNotEmpty)
-            SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                sliver: SliverGrid.builder(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        crossAxisCount: MediaQuery.sizeOf(context).width <
-                                    355 ||
-                                MediaQuery.textScalerOf(context).scale(14) > 18
-                            ? 1
-                            : 2,
-                        mainAxisExtent:
-                            36 + MediaQuery.textScalerOf(context).scale(42)),
-                    itemCount: folders.length,
-                    itemBuilder: (ctx, i) {
-                      final item = folders[i];
-                      final name = item['name'].toString().split('/').last;
-                      return GlassPanel(
-                          radius: 18,
-                          child: InkWell(
-                              onTap: () {
-                                final id = int.tryParse(item['id'].toString());
-                                if (id != null) {
-                                  trail.add((id, name));
-                                  _load();
-                                }
-                              },
-                              child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Row(children: [
-                                    Icon(CupertinoIcons.folder_fill,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                        child: Text(name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis)),
-                                  ]))));
-                    })),
-          if (photos.isEmpty && folders.isEmpty && !busy && error == null)
-            SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(child: Text(context.tr('此文件夹为空')))),
+  Widget build(BuildContext context) {
+    final header = trail.length <= 1 && widget.onSharedChanged != null
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+            child: Row(children: [
+              Expanded(
+                child: GlassSegments<bool>(
+                  groupValue: widget.shared,
+                  children: {
+                    false: Text(context.tr('个人空间')),
+                    true: Text(context.tr('共享空间')),
+                  },
+                  onValueChanged: (value) {
+                    if (value != null) widget.onSharedChanged!(value);
+                  },
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: context.tr('刷新'),
+                onPressed: busy ? null : _load,
+                icon: const Icon(CupertinoIcons.arrow_clockwise),
+              ),
+            ]),
+          )
+        : ListTile(
+            leading: trail.length > 1
+                ? IconButton(
+                    onPressed: goUp,
+                    icon: const Icon(CupertinoIcons.chevron_back))
+                : widget.onExit == null
+                    ? null
+                    : IconButton(
+                        onPressed: widget.onExit,
+                        icon: const Icon(CupertinoIcons.chevron_back)),
+            title: Text(
+                trail.isEmpty
+                    ? context.tr(widget.shared ? '共享空间' : '个人空间')
+                    : trail.last.$2,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+            trailing: IconButton(
+                tooltip: context.tr('刷新'),
+                onPressed: busy ? null : _load,
+                icon: const Icon(CupertinoIcons.arrow_clockwise)),
+          );
+
+    return Column(children: [
+      header,
+      if (busy) const LinearProgressIndicator(),
+      Expanded(
+          child: CustomScrollView(slivers: [
+        if (error != null)
+          SliverToBoxAdapter(
+              child: NasProblem(
+                  message: error!,
+                  retry: () {
+                    if (trail.length <= 1) trail.clear();
+                    _load();
+                  })),
+        if (folders.isNotEmpty)
           SliverPadding(
-              padding: GlassLayout.page,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 164,
-                      crossAxisSpacing: 4,
-                      mainAxisSpacing: 4),
-                  itemCount: photos.length,
-                  itemBuilder: (ctx, i) => InkWell(
-                        onTap: () {
-                          context.read<MusicCubit?>()?.pause();
-                          Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => PhotoViewerPage(
-                                        photos: photos,
-                                        initialIndex: i,
-                                        buildOriginalUrl: (p) => p.originalUrl!,
-                                      )));
-                        },
-                        child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: SynoThumbnail(
-                                thumbnailUrl: photos[i].thumbnailUrl!,
-                                fit: BoxFit.cover)),
-                      ))),
-          if (more)
-            SliverToBoxAdapter(
-                child: TextButton(
-                    onPressed: busy ? null : () => _load(append: true),
-                    child: Text(context.tr('加载更多')))),
-        ])),
-      ]);
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      crossAxisCount: MediaQuery.sizeOf(context).width < 355 ||
+                              MediaQuery.textScalerOf(context).scale(14) > 18
+                          ? 1
+                          : 2,
+                      mainAxisExtent:
+                          36 + MediaQuery.textScalerOf(context).scale(42)),
+                  itemCount: folders.length,
+                  itemBuilder: (ctx, i) {
+                    final item = folders[i];
+                    final name = item['name'].toString().split('/').last;
+                    return GlassPanel(
+                        radius: 16,
+                        child: InkWell(
+                            onTap: () {
+                              final id = int.tryParse(item['id'].toString());
+                              if (id != null) {
+                                trail.add((id, name));
+                                _load();
+                              }
+                            },
+                            child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(children: [
+                                  Icon(CupertinoIcons.folder_fill,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                      child: Text(name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis)),
+                                ]))));
+                  })),
+        if (photos.isEmpty && folders.isEmpty && !busy && error == null)
+          SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text(context.tr('此文件夹为空')))),
+        SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+                12, 8, 12, more ? 12 : widget.bottomPadding),
+            sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 164,
+                    crossAxisSpacing: 3,
+                    mainAxisSpacing: 3),
+                itemCount: photos.length,
+                itemBuilder: (ctx, i) => InkWell(
+                      onTap: () {
+                        context.read<MusicCubit?>()?.pause();
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => PhotoViewerPage(
+                                      photos: photos,
+                                      initialIndex: i,
+                                      buildOriginalUrl: (p) => p.originalUrl!,
+                                    )));
+                      },
+                      child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: SynoThumbnail(
+                              thumbnailUrl: photos[i].thumbnailUrl!,
+                              fit: BoxFit.cover)),
+                    ))),
+        if (more)
+          SliverToBoxAdapter(
+              child: Padding(
+                  padding: EdgeInsets.only(bottom: widget.bottomPadding),
+                  child: TextButton(
+                      onPressed: busy ? null : () => _load(append: true),
+                      child: Text(context.tr('加载更多'))))),
+      ])),
+    ]);
+  }
 }

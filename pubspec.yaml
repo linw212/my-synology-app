@@ -16,6 +16,7 @@ dependencies:
   # 网络
   dio: ^5.4.0
   crypto: ^3.0.3
+  html: ^0.15.6
 
   # Web 平台 DOM 互操作（dart:html 的替代品）
   web: ^1.1.1

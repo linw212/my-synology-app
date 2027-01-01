@@ -4,7 +4,71 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_synology_app/core/docker/docker_cubit.dart';
 import 'docker_fixture.dart';
 
+class _CountedContainer extends DockerContainer {
+  _CountedContainer(String id) : super(id: id, name: id, status: 'running');
+  int reads = 0;
+  @override
+  String get id {
+    reads++;
+    return super.id;
+  }
+}
+
 void main() {
+  test('Compose 项目和资源轮询复用容器索引，替换清单后不沿用旧成员', () {
+    final items = List.generate(100, (i) => _CountedContainer('c$i'));
+    final state =
+        DockerState(containersStatus: DockerStatus.ready, containers: [
+      ...items,
+      const DockerContainer(
+          id: 'x', name: 'x', status: 'unknown', conflict: true)
+    ]);
+    const project = DockerProject(
+        id: 'p',
+        name: 'p',
+        status: 'RUNNING',
+        containerIds: ['c99', 'missing', 'x', 'c1']);
+    var current = state;
+    for (var i = 0; i < 10; i++) {
+      expect(current.visibleMembers(project), [items.last, items[1]]);
+      current = current
+          .copyWith(resources: {'c1': DockerResource(cpu: i.toDouble())});
+    }
+    expect(items.fold<int>(0, (n, e) => n + e.reads), items.length);
+    final denied = current.copyWith(containersStatus: DockerStatus.denied);
+    expect(denied.visibleMembers(project), isEmpty);
+    const replacement =
+        DockerContainer(id: 'c1', name: 'new', status: 'stopped');
+    final updated = current.copyWith(containers: [replacement]);
+    expect(updated.visibleMembers(project), [replacement]);
+    expect(state.visibleMembers(project), [items.last, items[1]]);
+    expect(updated.containers.clear, throwsUnsupportedError);
+  });
+
+  test('容器索引隔离外部列表修改并排除重复及冲突 ID', () {
+    final source = [
+      const DockerContainer(id: 'ok', name: 'ok', status: 'running'),
+      const DockerContainer(id: 'dup', name: 'dup-1', status: 'running'),
+      const DockerContainer(id: 'dup', name: 'dup-2', status: 'stopped'),
+      const DockerContainer(id: 'dup3', name: 'dup3-1', status: 'running'),
+      const DockerContainer(id: 'dup3', name: 'dup3-2', status: 'running'),
+      const DockerContainer(id: 'dup3', name: 'dup3-3', status: 'running'),
+      const DockerContainer(id: 'mix', name: 'mix-1', status: 'running'),
+      const DockerContainer(
+          id: 'mix', name: 'mix-2', status: 'unknown', conflict: true),
+    ];
+    final state =
+        DockerState(containersStatus: DockerStatus.ready, containers: source);
+    source.clear();
+    const project = DockerProject(
+        id: 'p',
+        name: 'p',
+        status: 'RUNNING',
+        containerIds: ['ok', 'dup', 'dup3', 'mix']);
+    expect(state.containers, hasLength(8));
+    expect(state.visibleMembers(project).map((c) => c.id), ['ok']);
+  });
+
   test('package session expiry outranks earlier Docker discovery denial',
       () async {
     for (final code in [106, 107, 119]) {
@@ -108,9 +172,12 @@ void main() {
     final c = DockerCubit(f.repository(), () {});
     addTearDown(c.close);
     await c.refresh();
+    final project = c.state.projects.single;
+    expect(c.state.visibleMembers(project), hasLength(2));
     f.errors[containerApi] = 500;
     await c.refresh();
     expect(c.state.containersStatus, DockerStatus.stale);
+    expect(c.state.visibleMembers(project), hasLength(2));
     expect(c.state.containers, isNotEmpty);
     expect(c.state.resources, isEmpty);
     expect(c.state.projectsStatus, DockerStatus.ready);
@@ -118,6 +185,7 @@ void main() {
     await c.refresh();
     expect(c.state.containersStatus, DockerStatus.denied);
     expect(c.state.containers, isEmpty);
+    expect(c.state.visibleMembers(project), isEmpty);
   });
   testWidgets('10/20/60 resource retries survive listing renewals', (t) async {
     final f = DockerFixture();

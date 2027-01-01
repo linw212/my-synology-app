@@ -156,6 +156,7 @@ class GalleryBloc extends Bloc<GalleryEvent, GalleryState> {
   GalleryRepository get repository => _repository;
   String get server => _server;
   String get sid => _sid;
+  String get viewMode => _viewMode;
 
   Future<void> _handle(GalleryEvent event, Emitter<GalleryState> emit) async {
     if (event is GalleryChangeViewMode) {

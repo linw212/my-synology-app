@@ -12,6 +12,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Repository extends PackageRepository {
   _Repository() : super(Dio(), '', '');
+  int communityReads = 0;
+  bool emptyCommunity = false;
+  @override
+  PackageRepository communityRepository() => this;
+  @override
+  Future<CatalogSnapshot?> readCommunity() async {
+    communityReads++;
+    if (emptyCommunity) return CatalogSnapshot(entries: const []);
+    if (communityReads == 1) throw const FormatException();
+    return CatalogSnapshot.parse({
+      'packages': [
+        {
+          'id': 'Zeta',
+          'source': 'others',
+          'dname': 'Community Zeta',
+          'desc': 'Community details',
+          'maintainer': 'Alice'
+        },
+        {
+          'id': 'Zeta',
+          'source': 'others',
+          'dname': 'Second Zeta',
+          'desc': 'Wrong details'
+        }
+      ]
+    });
+  }
+
   bool running = true;
   int checks = 0;
   bool unsupported = false;
@@ -92,6 +120,59 @@ void main() {
     await tester.tap(f);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('社区目录独立重试、搜索、同 ID 详情与返回', (t) async {
+    final repo = await _open(t, dark: true, width: 320);
+    await tapItem(t, find.text('全部套件'));
+    expect(repo.communityReads, 0);
+    await tapItem(t, find.byTooltip('社区套件'));
+    await tapItem(t, find.text('重试'));
+    expect(find.text('Second Zeta'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'Alice');
+    await t.pumpAndSettle();
+    expect(find.text('Second Zeta'), findsNothing);
+    await tapItem(t, find.text('Community Zeta'));
+    expect(find.text('Community details'), findsOneWidget);
+    expect(find.text('安装'), findsNothing);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(repo.checks, 1);
+    expect(repo.communityReads, 2);
+    expect(repo.actions, isEmpty);
+  });
+
+  testWidgets('英文深色窄屏支持社区搜索清除与空态展示', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = const Size(320, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final repo = _Repository()..communityReads = 1;
+    final cubit = PackageCubit(repo, () {}, interval: Duration.zero);
+    addTearDown(cubit.close);
+    await cubit.load();
+    await t.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(),
+        localizationsDelegates: const [NasLanguage()],
+        locale: const Locale('en'),
+        home: BlocProvider.value(value: cubit, child: const PackagesPage())));
+    await t.pumpAndSettle();
+    await tapItem(t, find.text('All packages'));
+    await tapItem(t, find.byTooltip('Community packages'));
+    expect(find.text('Community Zeta'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'no-match');
+    await t.pumpAndSettle();
+    expect(find.text('No matching packages'), findsOneWidget);
+    await tapItem(t, find.text('Clear filters'));
+    expect(find.text('Community Zeta'), findsOneWidget);
+    repo.emptyCommunity = true;
+    await tapItem(t, find.byTooltip('Refresh'));
+    expect(
+        find.text(
+            'No community packages available. Check package sources in DSM.'),
+        findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('首次进入只读已安装，分类搜索清除后保留目录位置和全量角标', (tester) async {
     final repo = await _open(tester);
